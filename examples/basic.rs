@@ -1,4 +1,4 @@
-use short_id::{id, short_id, ShortId};
+use short_id::{ShortId, id, short_id};
 #[cfg(feature = "std")]
 use short_id::{ordered_id, short_id_ordered};
 

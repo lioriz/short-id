@@ -49,7 +49,7 @@
 //!
 //! - **Length**: Always exactly 14 characters (default)
 //! - **URL-safe**: Only `A-Z`, `a-z`, `0-9`, `-`, `_` (no special characters)
-//! - **Cryptographically secure**: Uses `OsRng` for random bytes
+//! - **Cryptographically secure**: Uses the operating system random source (via `getrandom`)
 //! - **No configuration needed**: Just call the function
 //!
 //! # Advanced: Custom Length IDs
@@ -94,7 +94,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! short-id = { version = "0.5", default-features = false }
+//! short-id = { version = "0.6", default-features = false }
 //! ```
 //!
 //! In `no_std` mode, only [`short_id()`] and [`short_id_with_bytes()`] are available.
@@ -113,14 +113,82 @@ use alloc::vec;
 #[cfg(feature = "std")]
 use std::vec;
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use rand::{rngs::OsRng, RngCore};
 use thiserror::Error;
 
 /// Maximum number of random bytes allowed for custom-length ID generation.
 ///
 /// This limit prevents excessive memory allocation and ensures reasonable ID sizes.
 const MAX_BYTES: usize = 32;
+
+/// Order-preserving alphabet: the 64 URL-safe characters in ASCII order.
+///
+/// Because the alphabet itself is sorted, lexicographic string comparison of
+/// encoded IDs matches numeric comparison of the underlying bytes. This is
+/// what makes ordered IDs actually sort by creation time as strings, which
+/// standard base64url does **not** guarantee (its alphabet order differs
+/// from ASCII order).
+const ALPHABET: &[u8; 64] = b"-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+
+/// Encodes bytes as URL-safe characters using [`ALPHABET`], 6 bits per char,
+/// most-significant bits first, zero-padded at the end. For a fixed input
+/// length, the output sorts in the same order as the input bytes.
+fn encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut acc: u32 = 0;
+    let mut nbits: u32 = 0;
+    for &b in bytes {
+        acc = (acc << 8) | u32::from(b);
+        nbits += 8;
+        while nbits >= 6 {
+            nbits -= 6;
+            out.push(ALPHABET[((acc >> nbits) & 0x3f) as usize] as char);
+        }
+    }
+    if nbits > 0 {
+        out.push(ALPHABET[((acc << (6 - nbits)) & 0x3f) as usize] as char);
+    }
+    out
+}
+
+/// Returns the 6-bit value of an alphabet character, or `None` if the
+/// character is outside the URL-safe alphabet.
+fn char_value(c: u8) -> Option<u8> {
+    match c {
+        b'-' => Some(0),
+        b'0'..=b'9' => Some(c - b'0' + 1),
+        b'A'..=b'Z' => Some(c - b'A' + 11),
+        b'_' => Some(37),
+        b'a'..=b'z' => Some(c - b'a' + 38),
+        _ => None,
+    }
+}
+
+/// Decodes the first `n` bytes from an encoded ID. Callers must have
+/// validated the string first.
+#[cfg(feature = "std")]
+fn decode_prefix(s: &str, n: usize) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    let mut acc: u32 = 0;
+    let mut nbits: u32 = 0;
+    let mut idx = 0;
+    for &c in s.as_bytes() {
+        if idx >= n {
+            break;
+        }
+        acc = (acc << 6) | u32::from(char_value(c).unwrap_or(0));
+        nbits += 6;
+        while nbits >= 8 && idx < n {
+            nbits -= 8;
+            out[idx] = (acc >> nbits) as u8;
+            idx += 1;
+        }
+    }
+    out
+}
+
+fn fill_random(bytes: &mut [u8]) {
+    getrandom::fill(bytes).expect("operating system random source unavailable");
+}
 
 /// Errors returned by the custom-length ID generation functions.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
@@ -135,7 +203,7 @@ pub enum ShortIdError {
     #[error("num_bytes must be at least 8 for ordered IDs (got {requested})")]
     TooFewBytesForOrdered { requested: usize },
     /// The string is not a valid `ShortId` (wrong length or characters outside the URL-safe
-    /// base64 alphabet).
+    /// URL-safe alphabet).
     #[error("string is not a valid ShortId (wrong length or invalid characters)")]
     InvalidString,
 }
@@ -185,14 +253,14 @@ macro_rules! ordered_id {
 /// Callers must validate `num_bytes` before calling this function.
 fn generate_random_id(num_bytes: usize) -> String {
     let mut bytes = vec![0u8; num_bytes];
-    OsRng.fill_bytes(&mut bytes);
-    URL_SAFE_NO_PAD.encode(&bytes)
+    fill_random(&mut bytes);
+    encode(&bytes)
 }
 
 /// Generates a random, URL-safe short ID.
 ///
 /// Creates a 14-character ID from 10 cryptographically secure random bytes,
-/// encoded with base64url (no padding).
+/// encoded with an order-preserving URL-safe alphabet (see crate docs).
 ///
 /// # Examples
 ///
@@ -250,33 +318,38 @@ pub fn short_id() -> String {
 
 /// Internal helper: generates a time-ordered ID with the specified number of bytes.
 ///
-/// Uses 8 bytes for timestamp and fills the remaining bytes with random data.
+/// Uses 7 bytes for the timestamp and fills the remaining bytes with random data.
 /// Callers must validate `num_bytes` before calling this function.
 #[cfg(feature = "std")]
 fn generate_ordered_id(num_bytes: usize) -> String {
-    // as_micros() returns u128; cast to u64 is safe — u64 microseconds
-    // overflow in ~584,000 years (year ~586,912 AD).
     let timestamp_us = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system time before Unix epoch")
         .as_micros() as u64;
+    encode_ordered(timestamp_us, num_bytes)
+}
 
+/// Builds an ordered ID for an explicit microsecond timestamp: 7 bytes of
+/// big-endian timestamp (56 bits of microseconds, valid until roughly the
+/// year 4250) followed by random bytes. With the default 10 bytes that
+/// leaves 3 random bytes (24 bits) per microsecond.
+#[cfg(feature = "std")]
+fn encode_ordered(timestamp_us: u64, num_bytes: usize) -> String {
     let mut bytes = vec![0u8; num_bytes];
-    bytes[0..8].copy_from_slice(&timestamp_us.to_be_bytes());
-    OsRng.fill_bytes(&mut bytes[8..]);
-
-    URL_SAFE_NO_PAD.encode(&bytes)
+    bytes[..7].copy_from_slice(&timestamp_us.to_be_bytes()[1..]);
+    fill_random(&mut bytes[7..]);
+    encode(&bytes)
 }
 
 /// Generates a time-ordered, URL-safe short ID.
 ///
 /// Creates a 14-character ID with microsecond-precision timestamp for excellent time
 /// resolution when generating IDs in rapid succession. The ID consists of:
-/// - First 8 bytes: Unix timestamp (microseconds since epoch) as big-endian u64
-/// - Next 2 bytes: Cryptographically secure random bytes
+/// - First 7 bytes: Unix timestamp (microseconds since epoch), big-endian
+/// - Next 3 bytes: Cryptographically secure random bytes
 ///
 /// With microsecond precision, IDs created within the same microsecond will differ
-/// by their random component (65,536 possible values per microsecond).
+/// by their random component (16,777,216 possible values per microsecond).
 ///
 /// **This function requires the `std` feature** (enabled by default).
 ///
@@ -349,7 +422,7 @@ pub fn short_id_ordered() -> String {
 /// **Advanced:** Generates a random, URL-safe short ID with a custom number of bytes.
 ///
 /// This is an advanced API that allows you to control the ID length by specifying
-/// the number of random bytes to use. The ID is encoded using URL-safe base64 without
+/// the number of random bytes to use. The ID is encoded using an order-preserving URL-safe alphabet without
 /// padding, so the resulting string length will be approximately `(num_bytes * 4) / 3`.
 ///
 /// **For most users, [`short_id()`] is the recommended API.**
@@ -428,7 +501,7 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 /// **Advanced:** Generates a time-ordered, URL-safe short ID with a custom number of bytes.
 ///
 /// This is an advanced API that allows you to control the ID length by specifying
-/// the number of bytes to use. The first 8 bytes always contain a microsecond-precision
+/// the number of bytes to use. The first 7 bytes always contain a microsecond-precision
 /// timestamp, and the remaining bytes are filled with cryptographically secure random data.
 ///
 /// **For most users, [`short_id_ordered()`] is the recommended API.**
@@ -437,7 +510,7 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// # Parameters
 ///
-/// - `num_bytes`: Total number of bytes for the ID (8 to 32 inclusive, must be at least 8 for the timestamp)
+/// - `num_bytes`: Total number of bytes for the ID (8 to 32 inclusive: 7 timestamp bytes plus at least 1 random byte)
 ///
 /// # Errors
 ///
@@ -446,10 +519,10 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// # Security Note
 ///
-/// **Using fewer random bytes (beyond the 8-byte timestamp) reduces uniqueness within the same microsecond.**
-/// - 10 bytes (default): 8 bytes timestamp + 2 bytes random (~16 bits randomness per microsecond)
-/// - 8 bytes: timestamp only, no randomness (IDs in the same microsecond will collide!)
-/// - 16 bytes: 8 bytes timestamp + 8 bytes random (~64 bits randomness per microsecond)
+/// **Using fewer random bytes (beyond the 7-byte timestamp) reduces uniqueness within the same microsecond.**
+/// - 10 bytes (default): 7 bytes timestamp + 3 bytes random (24 bits randomness per microsecond)
+/// - 8 bytes: 7 bytes timestamp + 1 random byte (only 256 values per microsecond)
+/// - 16 bytes: 7 bytes timestamp + 9 bytes random (72 bits randomness per microsecond)
 ///
 /// # Examples
 ///
@@ -493,7 +566,7 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// let id = short_id_ordered_with_bytes(16).unwrap();
 /// assert_eq!(id.len(), 22);
-/// // 8 bytes random component provides excellent uniqueness
+/// // 9 bytes random component provides excellent uniqueness
 /// // even when generating millions of IDs per second
 /// ```
 #[cfg(feature = "std")]
@@ -712,7 +785,7 @@ mod tests {
 ///
 /// Provides a typed interface for working with short IDs, with methods for
 /// generation and conversion. The inner string is always a valid 14-character
-/// URL-safe base64 identifier (characters `A-Z`, `a-z`, `0-9`, `-`, `_`).
+/// URL-safe identifier (characters `A-Z`, `a-z`, `0-9`, `-`, `_`).
 ///
 /// # Ordering
 ///
@@ -787,6 +860,48 @@ impl ShortId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Extracts the microsecond Unix timestamp embedded in an ordered ID
+    /// created with [`ShortId::ordered()`] or [`short_id_ordered()`].
+    ///
+    /// For random IDs the returned value is meaningless (it decodes the
+    /// first 7 bytes of random data); there is no marker distinguishing
+    /// the two kinds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use short_id::ShortId;
+    ///
+    /// let before = std::time::SystemTime::now()
+    ///     .duration_since(std::time::UNIX_EPOCH)
+    ///     .unwrap()
+    ///     .as_micros() as u64;
+    /// let id = ShortId::ordered();
+    /// assert!(id.timestamp_micros() >= before);
+    /// ```
+    #[cfg(feature = "std")]
+    pub fn timestamp_micros(&self) -> u64 {
+        let bytes = decode_prefix(&self.0, 7);
+        let mut buf = [0u8; 8];
+        buf[1..].copy_from_slice(&bytes[..7]);
+        u64::from_be_bytes(buf)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for ShortId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for ShortId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        ShortId::try_from(s).map_err(serde::de::Error::custom)
+    }
 }
 
 impl core::fmt::Display for ShortId {
@@ -810,7 +925,7 @@ impl From<ShortId> for String {
 /// Attempts to wrap a `String` as a [`ShortId`].
 ///
 /// Validates that the string is exactly 14 characters long and contains only
-/// URL-safe base64 characters (`A-Z`, `a-z`, `0-9`, `-`, `_`).
+/// URL-safe characters (`A-Z`, `a-z`, `0-9`, `-`, `_`).
 ///
 /// # Errors
 ///
@@ -843,7 +958,7 @@ impl TryFrom<String> for ShortId {
 /// Attempts to wrap a `&str` as a [`ShortId`], allocating only on success.
 ///
 /// Validates that the string is exactly 14 characters long and contains only
-/// URL-safe base64 characters (`A-Z`, `a-z`, `0-9`, `-`, `_`).
+/// URL-safe characters (`A-Z`, `a-z`, `0-9`, `-`, `_`).
 ///
 /// # Errors
 ///
@@ -864,16 +979,15 @@ impl TryFrom<&str> for ShortId {
     type Error = ShortIdError;
 
     fn try_from(s: &str) -> Result<Self, Self::Error> {
-        // 10 bytes = 80 bits encoded in 14 base64 chars (84 bits), so the
-        // final char carries only 2 bits and can only be one of A, Q, g, w.
-        // Reject non-canonical strings this crate could never generate.
-        let canonical_last = matches!(s.as_bytes().last(), Some(b'A' | b'Q' | b'g' | b'w'));
-        if s.len() != 14
-            || !canonical_last
-            || !s
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
+        // 10 bytes = 80 bits encoded in 14 chars (84 bits), so the final
+        // char carries only 2 bits: its value must be a multiple of 16
+        // ('-', 'F', 'V', or 'k' in this alphabet). Reject non-canonical
+        // strings this crate could never generate.
+        let bytes = s.as_bytes();
+        let valid = bytes.len() == 14
+            && bytes.iter().all(|&c| char_value(c).is_some())
+            && char_value(bytes[13]).is_some_and(|v| v % 16 == 0);
+        if !valid {
             return Err(ShortIdError::InvalidString);
         }
         Ok(ShortId(String::from(s)))
@@ -953,12 +1067,12 @@ mod shortid_tests {
     #[test]
     fn test_shortid_try_from_non_canonical_last_char() {
         // 14 URL-safe chars, but 'B' can never be the last char of a
-        // generated ID (only A, Q, g, w are possible).
+        // generated ID (only -, F, V, k are possible in this alphabet).
         assert_eq!(
             ShortId::try_from("AAAAAAAAAAAAAB"),
             Err(ShortIdError::InvalidString)
         );
-        for last in ['A', 'Q', 'g', 'w'] {
+        for last in ['-', 'F', 'V', 'k'] {
             let s = format!("AAAAAAAAAAAAA{last}");
             assert!(ShortId::try_from(s.as_str()).is_ok());
         }
@@ -986,10 +1100,82 @@ mod shortid_tests {
 
     #[test]
     fn test_shortid_try_from_invalid_chars() {
-        // Exactly 14 chars but contains characters outside the URL-safe base64 alphabet
+        // Exactly 14 chars but contains characters outside the URL-safe alphabet
         assert_eq!(
             ShortId::try_from(String::from("invalid chars!")),
             Err(ShortIdError::InvalidString)
         );
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_ordered_ids_sort_by_timestamp_across_alphabet_boundaries() {
+        // Sweep timestamps across every alphabet boundary: encoded IDs
+        // must be strictly increasing as strings whenever the timestamp
+        // increases, regardless of the random suffix. Use encode_ordered
+        // with a fixed timestamp step and compare prefix-dominated order
+        // by checking consecutive timestamps far enough apart that the
+        // timestamp bytes differ, plus exact boundary values.
+        let base = 1_760_000_000_000_000u64; // ~2025 in microseconds
+        let mut prev = encode_ordered(base, 10);
+        for step in 1..20_000u64 {
+            // 1ms steps: timestamp prefix always increases.
+            let id = encode_ordered(base + step * 1_000, 10);
+            assert!(prev < id, "order inversion at step {step}: {prev} !< {id}");
+            prev = id;
+        }
+        // Boundary timestamps where encoded chars cross alphabet ranges
+        // (the old base64url encoding inverted order at such points).
+        for &ts in &[
+            0u64,
+            1,
+            (1 << 48) - 1,
+            1 << 48,
+            (1 << 54) - 1,
+            1 << 54,
+            base,
+            base + 1,
+        ] {
+            let a = encode_ordered(ts, 10);
+            let b = encode_ordered(ts + 1_000_000, 10);
+            assert!(a < b, "boundary inversion at {ts}: {a} !< {b}");
+        }
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_encode_is_order_preserving_for_bytes() {
+        // For equal-length inputs, string order == byte order.
+        let cases: [&[u8]; 6] = [
+            &[0, 0, 0],
+            &[0, 0, 1],
+            &[0, 255, 255],
+            &[1, 0, 0],
+            &[127, 255, 255],
+            &[255, 255, 255],
+        ];
+        for w in cases.windows(2) {
+            assert!(encode(w[0]) < encode(w[1]));
+        }
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_timestamp_micros_round_trip() {
+        let ts = 1_760_000_123_456_789u64;
+        let id = ShortId::try_from(encode_ordered(ts, 10).as_str()).unwrap();
+        assert_eq!(id.timestamp_micros(), ts);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn test_serde_round_trip_and_validation() {
+        let id = ShortId::random();
+        let json = serde_json::to_string(&id).unwrap();
+        assert_eq!(json, format!("\"{}\"", id.as_str()));
+        let back: ShortId = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, id);
+        assert!(serde_json::from_str::<ShortId>("\"not-valid!!\"").is_err());
+        assert!(serde_json::from_str::<ShortId>("\"AAAAAAAAAAAAAB\"").is_err());
     }
 }
