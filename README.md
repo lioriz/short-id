@@ -13,7 +13,7 @@ This library has two main goals:
 
 1. **Make it very easy to generate short random IDs** for things like request IDs, user-facing tokens, test data, and log correlation.
 
-2. **Provide an optional "ordered" variant** where IDs include a timestamp prefix, so when you sort them as strings they roughly follow creation time.
+2. **Provide an optional "ordered" variant** where IDs include a timestamp prefix, so IDs created at clearly different times generally sort by creation time as strings. Note: base64url encoding is not perfectly order-preserving, so IDs created microseconds apart can occasionally sort out of order; this is fixed in 0.6.0.
 
 It is intentionally minimal - no configuration, no custom alphabets, no complex API. You just call:
 - `short_id()` for a random URL-safe ID
@@ -38,7 +38,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-short-id = "0.4"
+short-id = "0.5"
 ```
 
 ## Usage
@@ -97,9 +97,9 @@ use short_id::ShortId;
 let id = ShortId::random();   // Returns ShortId newtype
 let id = ShortId::ordered();  // Time-ordered variant
 
-// Convert to/from String
+// Convert to/from String (parsing validates the ID)
 let s: String = id.into();
-let id: ShortId = s.into();
+let id = ShortId::try_from(s).unwrap();
 ```
 
 ## Advanced: Custom Length IDs
@@ -110,15 +110,15 @@ For advanced use cases, you can control the ID length by specifying the number o
 use short_id::{short_id_with_bytes, short_id_ordered_with_bytes};
 
 // Generate a shorter 8-character ID (6 bytes)
-let short = short_id_with_bytes(6);
+let short = short_id_with_bytes(6).unwrap();
 assert_eq!(short.len(), 8);
 
 // Generate a longer 22-character ID (16 bytes)
-let long = short_id_with_bytes(16);
+let long = short_id_with_bytes(16).unwrap();
 assert_eq!(long.len(), 22);
 
 // Time-ordered IDs also support custom lengths
-let ordered = short_id_ordered_with_bytes(12);
+let ordered = short_id_ordered_with_bytes(12).unwrap();
 ```
 
 **When to use custom lengths:**
@@ -136,8 +136,8 @@ let ordered = short_id_ordered_with_bytes(12);
 **Functions:**
 - `short_id() -> String` - Generate a random 14-character ID (recommended)
 - `short_id_ordered() -> String` - Generate a time-ordered 14-character ID (requires `std`)
-- `short_id_with_bytes(num_bytes: usize) -> String` - Advanced: custom length random ID
-- `short_id_ordered_with_bytes(num_bytes: usize) -> String` - Advanced: custom length time-ordered ID (requires `std`)
+- `short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError>` - Advanced: custom length random ID
+- `short_id_ordered_with_bytes(num_bytes: usize) -> Result<String, ShortIdError>` - Advanced: custom length time-ordered ID (requires `std`)
 
 **Macros:**
 - `id!()` - Shorthand for `short_id()`
@@ -148,8 +148,7 @@ let ordered = short_id_ordered_with_bytes(12);
   - `ShortId::random() -> Self`
   - `ShortId::ordered() -> Self` (requires `std`)
   - `as_str(&self) -> &str`
-  - `into_string(self) -> String`
-  - Implements: `Display`, `AsRef<str>`, `From<String>`, `From<ShortId> for String`
+  - Implements: `Display`, `AsRef<str>`, `TryFrom<String>`, `TryFrom<&str>`, `From<ShortId> for String`
 
 Default IDs are:
 - Exactly 14 characters
@@ -164,7 +163,7 @@ This crate works in `no_std` environments with `alloc`:
 
 ```toml
 [dependencies]
-short-id = { version = "0.4", default-features = false }
+short-id = { version = "0.5", default-features = false }
 ```
 
 **Note:** In `no_std` mode, only `short_id()` is available. The `short_id_ordered()` function requires the `std` feature because it needs `std::time::SystemTime`.
