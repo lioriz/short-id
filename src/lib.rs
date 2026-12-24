@@ -94,7 +94,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! short-id = { version = "0.4", default-features = false }
+//! short-id = { version = "0.5", default-features = false }
 //! ```
 //!
 //! In `no_std` mode, only [`short_id()`] and [`short_id_with_bytes()`] are available.
@@ -864,7 +864,12 @@ impl TryFrom<&str> for ShortId {
     type Error = ShortIdError;
 
     fn try_from(s: &str) -> Result<Self, Self::Error> {
+        // 10 bytes = 80 bits encoded in 14 base64 chars (84 bits), so the
+        // final char carries only 2 bits and can only be one of A, Q, g, w.
+        // Reject non-canonical strings this crate could never generate.
+        let canonical_last = matches!(s.as_bytes().last(), Some(b'A' | b'Q' | b'g' | b'w'));
         if s.len() != 14
+            || !canonical_last
             || !s
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -875,9 +880,32 @@ impl TryFrom<&str> for ShortId {
     }
 }
 
+/// Parses a `ShortId` from a string, validating length, alphabet, and
+/// canonical form (see [`TryFrom<&str>`]).
+///
+/// # Examples
+///
+/// ```
+/// use short_id::ShortId;
+/// use std::str::FromStr;
+///
+/// let id = ShortId::random();
+/// assert_eq!(ShortId::from_str(id.as_str()).unwrap(), id);
+/// assert!(ShortId::from_str("bad").is_err());
+/// ```
+impl core::str::FromStr for ShortId {
+    type Err = ShortIdError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        ShortId::try_from(s)
+    }
+}
+
 #[cfg(test)]
 mod shortid_tests {
     use super::*;
+    #[cfg(not(feature = "std"))]
+    use alloc::format;
 
     #[test]
     fn test_shortid_random_length() {
@@ -920,6 +948,28 @@ mod shortid_tests {
             ShortId::try_from("invalid chars!"),
             Err(ShortIdError::InvalidString)
         );
+    }
+
+    #[test]
+    fn test_shortid_try_from_non_canonical_last_char() {
+        // 14 URL-safe chars, but 'B' can never be the last char of a
+        // generated ID (only A, Q, g, w are possible).
+        assert_eq!(
+            ShortId::try_from("AAAAAAAAAAAAAB"),
+            Err(ShortIdError::InvalidString)
+        );
+        for last in ['A', 'Q', 'g', 'w'] {
+            let s = format!("AAAAAAAAAAAAA{last}");
+            assert!(ShortId::try_from(s.as_str()).is_ok());
+        }
+    }
+
+    #[test]
+    fn test_generated_ids_round_trip_through_try_from() {
+        for _ in 0..100 {
+            let id = ShortId::random();
+            assert_eq!(ShortId::try_from(id.as_str()).unwrap(), id);
+        }
     }
 
     #[test]
