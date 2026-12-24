@@ -13,7 +13,7 @@ This library has two main goals:
 
 1. **Make it very easy to generate short random IDs** for things like request IDs, user-facing tokens, test data, and log correlation.
 
-2. **Provide an optional "ordered" variant** where IDs include a timestamp prefix, so IDs created at clearly different times generally sort by creation time as strings. Note: base64url encoding is not perfectly order-preserving, so IDs created microseconds apart can occasionally sort out of order; this is fixed in 0.6.0.
+2. **Provide an optional "ordered" variant** where IDs include a timestamp prefix, so IDs sort by creation time as plain strings. Since 0.6.0 the encoding uses an order-preserving alphabet (the 64 URL-safe characters in ASCII order), so lexicographic string order matches timestamp order.
 
 It is intentionally minimal - no configuration, no custom alphabets, no complex API. You just call:
 - `short_id()` for a random URL-safe ID
@@ -38,7 +38,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-short-id = "0.5"
+short-id = "0.6"
 ```
 
 ## Usage
@@ -66,7 +66,7 @@ For IDs that roughly sort by creation time:
 use short_id::short_id_ordered;
 
 let id1 = short_id_ordered();
-std::thread::sleep(std::time::Duration::from_micros(2));
+std::thread::sleep(std::time::Duration::from_millis(2));
 let id2 = short_id_ordered();
 
 // IDs sort chronologically (microsecond precision)
@@ -148,13 +148,14 @@ let ordered = short_id_ordered_with_bytes(12).unwrap();
   - `ShortId::random() -> Self`
   - `ShortId::ordered() -> Self` (requires `std`)
   - `as_str(&self) -> &str`
+  - `timestamp_micros(&self) -> u64` - embedded timestamp of an ordered ID (requires `std`)
   - Implements: `Display`, `AsRef<str>`, `TryFrom<String>`, `TryFrom<&str>`, `From<ShortId> for String`
 
 Default IDs are:
 - Exactly 14 characters
 - URL-safe: `A-Z`, `a-z`, `0-9`, `-`, `_`
-- Cryptographically secure (using `OsRng`)
-- Base64url encoded (no padding)
+- Cryptographically secure (operating system random source via `getrandom`)
+- Encoded with an order-preserving URL-safe alphabet (not base64url; changed in 0.6.0 so ordered IDs sort correctly as strings)
 - ~80 bits of entropy (10 random bytes)
 
 ## `no_std` Support
@@ -163,10 +164,19 @@ This crate works in `no_std` environments with `alloc`:
 
 ```toml
 [dependencies]
-short-id = { version = "0.5", default-features = false }
+short-id = { version = "0.6", default-features = false }
 ```
 
 **Note:** In `no_std` mode, only `short_id()` is available. The `short_id_ordered()` function requires the `std` feature because it needs `std::time::SystemTime`.
+
+## Features
+
+- `std` (default): enables ordered IDs and `timestamp_micros()`
+- `serde`: `Serialize`/`Deserialize` for `ShortId` as a validated string
+
+## Rust version
+
+Edition 2024, MSRV 1.85 (declared via `rust-version` and checked in CI).
 
 ## Contributing
 

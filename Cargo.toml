@@ -1,11 +1,11 @@
 [package]
 name = "short-id"
-version = "0.5.1"
-edition = "2021"
+version = "0.6.0"
+edition = "2024"
+rust-version = "1.85"
 description = "Tiny crate for generating short, URL-safe, random or time-ordered IDs."
 license = "MIT"
 repository = "https://github.com/lioriz/short-id"
-homepage = "https://github.com/lioriz/short-id"
 documentation = "https://docs.rs/short-id"
 readme = "README.md"
 keywords = ["id", "short-id", "url-safe", "identifier"]
@@ -18,10 +18,14 @@ exclude = [
 ]
 
 [dependencies]
-rand = { version = "0.8", default-features = false, features = ["getrandom"] }
-base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
 thiserror = { version = "2", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc"], optional = true }
 
 [features]
 default = ["std"]
-std = ["rand/std", "thiserror/std"]
+std = ["thiserror/std"]
+serde = ["dep:serde"]
+
+[dev-dependencies]
+serde_json = "1"
