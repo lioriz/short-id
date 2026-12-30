@@ -66,9 +66,8 @@ This only needs to be done once.
 
 ## Release Workflow
 
-### Option A: Automated Release (Recommended)
-
-This workflow uses GitHub Actions to automatically publish to crates.io when you push a tag.
+Pushing a version tag makes GitHub Actions publish to crates.io. Do not also run `cargo publish`
+yourself: a version can be published only once, so whichever runs second fails.
 
 1. **Develop and merge changes** to `main`
 2. **Update version and changelog:**
@@ -89,94 +88,9 @@ This workflow uses GitHub Actions to automatically publish to crates.io when you
    - Publishes to crates.io
    - Creates a GitHub Release with changelog notes
 
-That's it! The release happens automatically.
+If the `production` environment has required reviewers, the workflow waits for your approval first.
 
-### Option B: Manual Release
-
-If you prefer manual control:
-
-### Step 1: Develop the Changes
-
-Work on a feature branch:
-
-```bash
-git checkout -b feature/add-something
-# Make your changes
-git add -A
-git commit -m "Add new feature"
-git push origin feature/add-something
-```
-
-Open a PR, get it reviewed, and merge into `main`.
-
-### Step 2: Prepare the Release
-
-On `main`, prepare the release commit:
-
-1. **Update version in `Cargo.toml`:**
-
-```toml
-[package]
-version = "0.1.1"  # Was 0.1.0
-```
-
-2. **Update `CHANGELOG.md`:**
-
-Add the new version with date and changes:
-
-```markdown
-## [0.1.1] - 2025-XX-XX
-
-### Fixed
-- Fixed bug in short_id() generation
-
-### Added
-- New helper function for X
-
-[0.1.1]: https://github.com/lioriz/short-id/compare/v0.1.0...v0.1.1
-```
-
-3. **Commit the version bump:**
-
-```bash
-git add Cargo.toml CHANGELOG.md
-git commit -m "Release v0.1.1"
-git push origin main
-```
-
-### Step 3: Tag the Release
-
-Create and push a git tag:
-
-```bash
-git tag v0.1.1
-git push origin v0.1.1
-```
-
-### Step 4: Publish to crates.io
-
-Run a dry-run first to check everything:
-
-```bash
-cargo publish --dry-run
-```
-
-If that passes, publish for real:
-
-```bash
-cargo publish
-```
-
-**Important:** You can never overwrite a published version. Once `0.1.1` is published, it's permanent.
-
-### Step 5: Create GitHub Release (Optional)
-
-Go to https://github.com/lioriz/short-id/releases and create a new release:
-
-1. Choose tag `v0.1.1`
-2. Title: `v0.1.1`
-3. Copy release notes from CHANGELOG.md
-4. Publish release
+`./scripts/release.sh 0.X.Y` does all of this step by step, with checks before it tags.
 
 ## What if Something Goes Wrong?
 
@@ -192,6 +106,13 @@ Yanked versions:
 - Are still downloadable (for reproducibility)
 - Won't be selected by Cargo for new projects
 - Should be followed by a fixed version (0.1.2)
+
+### If the release workflow failed before publishing
+
+- Temporary problem (network, expired token): fix it and re-run the failed job in the Actions tab
+- Problem in the code: see the next section
+- GitHub Actions unavailable: check out the tag and run `cargo publish`, then create the GitHub
+  release by hand. Do not re-run the workflow for that tag afterwards
 
 ### If you haven't published yet
 
@@ -214,8 +135,6 @@ Before publishing, ensure:
 
 ## Quick Reference
 
-### Automated Release (via GitHub Actions)
-
 ```bash
 # Edit Cargo.toml (bump version)
 # Edit CHANGELOG.md (add release notes)
@@ -228,37 +147,13 @@ git push origin v0.X.Y
 # GitHub Actions handles the rest!
 ```
 
-### Manual Release
-
-```bash
-# Full release workflow
-git checkout main
-git pull origin main
-
-# Edit Cargo.toml (bump version)
-# Edit CHANGELOG.md (add release notes)
-
-git add Cargo.toml CHANGELOG.md
-git commit -m "Release v0.X.Y"
-git push origin main
-
-git tag v0.X.Y
-git push origin v0.X.Y
-
-cargo publish --dry-run
-cargo publish
-
-# Create GitHub Release manually
-```
-
-### Using Release Script
+Or use the script, which runs the checks and asks before each step:
 
 ```bash
 ./scripts/release.sh 0.X.Y
-# Follow prompts (choose not to publish if using GitHub Actions)
 ```
 
 ## Version History
 
-- **0.1.0** - Initial release (2025-11-13)
+See [CHANGELOG.md](CHANGELOG.md).
 

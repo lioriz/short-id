@@ -87,54 +87,34 @@ echo "💾 Committing release..."
 git add Cargo.toml CHANGELOG.md
 git commit -m "Release $VERSION_TAG"
 
+# Dry run before tagging, so a failure leaves no tag behind
+echo ""
+echo "🔬 Running publish dry-run..."
+cargo publish --dry-run
+
 # Tag
 echo ""
 echo "🏷️  Creating tag $VERSION_TAG..."
 git tag "$VERSION_TAG"
 
-# Dry run publish
-echo ""
-echo "🔬 Running publish dry-run..."
-cargo publish --dry-run
-
 echo ""
 echo "✅ Pre-release checks complete!"
 echo ""
-echo "Next steps:"
-echo "  1. Push changes:      git push origin main"
-echo "  2. Push tag:          git push origin $VERSION_TAG"
-echo "  3. Publish to crates.io:  cargo publish"
-echo "  4. Create GitHub release at:"
-echo "     https://github.com/lioriz/short-id/releases/new?tag=$VERSION_TAG"
+echo "Pushing the tag makes GitHub Actions publish $VERSION to crates.io and"
+echo "create the GitHub release. A published version cannot be overwritten."
 echo ""
-read -p "Push to GitHub now? [y/N] " -n 1 -r
+read -p "Push to GitHub and release now? [y/N] " -n 1 -r
 echo ""
 
 if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo "📤 Pushing to GitHub..."
     git push origin main
     git push origin "$VERSION_TAG"
-    
     echo ""
-    read -p "Publish to crates.io now? [y/N] " -n 1 -r
-    echo ""
-    
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        echo "📦 Publishing to crates.io..."
-        cargo publish
-        echo ""
-        echo "🎉 Release $VERSION published successfully!"
-        echo ""
-        echo "Don't forget to create a GitHub release:"
-        echo "https://github.com/lioriz/short-id/releases/new?tag=$VERSION_TAG"
-    else
-        echo ""
-        echo "⏸️  Skipped crates.io publish. Run manually:"
-        echo "   cargo publish"
-    fi
+    echo "Follow the release at https://github.com/lioriz/short-id/actions/workflows/release.yml"
+    echo "It may wait there for your approval of the production environment."
 else
     echo ""
-    echo "⏸️  Skipped GitHub push. Run manually:"
+    echo "⏸️  Not pushed. To release later, run:"
     echo "   git push origin main && git push origin $VERSION_TAG"
 fi
-

@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1]
+
+Documentation and tooling only; the code and the ID format are the same as 0.6.0.
+
+### Fixed
+- Docs no longer claim that ordered IDs created within the same microsecond are
+  always unique, or that ordered IDs have ~80 bits of entropy. They have a
+  timestamp plus 24 random bits, so collisions within a microsecond are unlikely
+  but possible
+- Docs now say that ordered IDs reveal their creation time and are easier to
+  guess, and recommend `short_id()` for tokens and other secrets
+- The example ID in the docs is now one that 0.6.0 and later can generate and parse
+- 8-byte ordered IDs were documented as having no random component; they have one
+  random byte
+- Docs list everything that is unavailable without the `std` feature, and mention
+  the `serde` feature
+- Changelog comparison links for 0.2.3, 0.6.0 and unreleased changes
+
+### Added
+- CI job that checks the declared MSRV (Rust 1.85)
+
+### Changed
+- `scripts/release.sh` and `RELEASE.md` no longer publish by hand after pushing
+  the tag. The tag already makes GitHub Actions publish, so the second publish
+  could only fail
+
 ## [0.6.0]
 
 ### Changed
@@ -181,12 +207,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MIT License
 - Professional README with usage examples
 
-[Unreleased]: https://github.com/lioriz/short-id/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/lioriz/short-id/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/lioriz/short-id/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/lioriz/short-id/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/lioriz/short-id/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/lioriz/short-id/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/lioriz/short-id/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/lioriz/short-id/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lioriz/short-id/compare/v0.2.3...v0.3.0
-[0.2.0]: https://github.com/lioriz/short-id/compare/v0.1.0...v0.2.3
+[0.2.3]: https://github.com/lioriz/short-id/compare/v0.1.0...v0.2.3
 [0.1.0]: https://github.com/lioriz/short-id/releases/tag/v0.1.0
 

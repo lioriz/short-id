@@ -29,7 +29,7 @@ use short_id::short_id;
 // Generate a random ID
 let id = short_id();
 println!("Request ID: {}", id);
-// Example output: "X7K9mP2nQwE-Tg"
+// Example output: "X7K9mP2nQwE-Tk"
 ```
 
 ## Installation
@@ -73,7 +73,7 @@ let id2 = short_id_ordered();
 assert!(id1 < id2);
 ```
 
-**Note:** The timestamp has **microsecond precision**, so IDs generated just a few microseconds apart will have different timestamps and sort correctly. IDs generated within the same microsecond will still be unique due to the random component.
+**Note:** The timestamp has **microsecond precision**, so IDs generated just a few microseconds apart will have different timestamps and sort correctly. IDs generated within the same microsecond have no defined order and differ only in their 24 random bits, so a collision is unlikely but possible: the chance reaches about 50% at roughly 4,800 IDs in one microsecond. If you generate IDs at very high rates, use `short_id_ordered_with_bytes()` with more bytes.
 
 This is useful for:
 - Log entries that should sort by time
@@ -104,7 +104,7 @@ let id = ShortId::try_from(s).unwrap();
 
 ## Advanced: Custom Length IDs
 
-For advanced use cases, you can control the ID length by specifying the number of random bytes:
+For advanced use cases, you can control the ID length by specifying the number of bytes. For ordered IDs, the first 7 of them hold the timestamp and the rest are random:
 
 ```rust
 use short_id::{short_id_with_bytes, short_id_ordered_with_bytes};
@@ -125,9 +125,9 @@ let ordered = short_id_ordered_with_bytes(12).unwrap();
 
 - **Fewer bytes (e.g., 4-6)**: Use for low-volume applications where you need very short IDs and collision risk is acceptable. Keep in mind that 6 bytes provides only ~48 bits of entropy (~1 in 10^14 collision probability).
 
-- **Default (10 bytes)**: Recommended for most applications. Provides ~80 bits of entropy with 14-character IDs. The `short_id()` and `short_id_ordered()` functions use this (~1 in 10^24 collision probability).
+- **Default (10 bytes)**: Recommended for most applications. Gives 14-character IDs, as `short_id()` and `short_id_ordered()` do. Random IDs have ~80 bits of entropy (~1 in 10^24 chance that two given IDs collide); ordered IDs have a timestamp plus 24 random bits.
 
-- **More bytes (e.g., 16-32)**: Use for high-volume applications or when you need extra safety margin. 16 bytes provides ~128 bits of entropy.
+- **More bytes (e.g., 16-32)**: Use for high-volume applications or when you need extra safety margin. 16 bytes provides ~128 bits of entropy (72 random bits for ordered IDs).
 
 **Important:** Using fewer bytes significantly increases collision probability. For most users, the default `short_id()` and `short_id_ordered()` functions are recommended.
 
@@ -156,7 +156,8 @@ Default IDs are:
 - URL-safe: `A-Z`, `a-z`, `0-9`, `-`, `_`
 - Cryptographically secure (operating system random source via `getrandom`)
 - Encoded with an order-preserving URL-safe alphabet (not base64url; changed in 0.6.0 so ordered IDs sort correctly as strings)
-- ~80 bits of entropy (10 random bytes)
+- Random IDs: ~80 bits of entropy (10 random bytes)
+- Ordered IDs: 7-byte microsecond timestamp plus 24 random bits (3 random bytes). They reveal their creation time and are easier to guess, so use `short_id()` for tokens and other secrets
 
 ## `no_std` Support
 
@@ -167,7 +168,7 @@ This crate works in `no_std` environments with `alloc`:
 short-id = { version = "0.6", default-features = false }
 ```
 
-**Note:** In `no_std` mode, only `short_id()` is available. The `short_id_ordered()` function requires the `std` feature because it needs `std::time::SystemTime`.
+**Note:** In `no_std` mode, everything that generates or reads ordered IDs is unavailable (`short_id_ordered()`, `short_id_ordered_with_bytes()`, `ordered_id!()`, `ShortId::ordered()` and `timestamp_micros()`), because it needs `std::time::SystemTime`.
 
 ## Features
 
@@ -190,17 +191,17 @@ Releases are automated via GitHub Actions. See [RELEASE.md](RELEASE.md) for full
 ```bash
 # Update Cargo.toml and CHANGELOG.md
 git add Cargo.toml CHANGELOG.md
-git commit -m "Release v0.1.1"
+git commit -m "Release v0.X.Y"
 git push origin main
 
 # Tag triggers automatic publish to crates.io
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.X.Y
+git push origin v0.X.Y
 ```
 
 Or use the release script:
 ```bash
-./scripts/release.sh 0.1.1
+./scripts/release.sh 0.X.Y
 ```
 
 ## License

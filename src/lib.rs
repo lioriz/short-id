@@ -21,7 +21,7 @@
 //! // Generate a random ID
 //! let id = short_id();
 //! println!("Request ID: {}", id);
-//! // Example output: "X7K9mP2nQwE-Tg"
+//! // Example output: "X7K9mP2nQwE-Tk"
 //! ```
 //!
 //! For time-ordered IDs:
@@ -54,7 +54,8 @@
 //!
 //! # Advanced: Custom Length IDs
 //!
-//! For advanced use cases, you can control the ID length by specifying the number of random bytes:
+//! For advanced use cases, you can control the ID length by specifying the number of
+//! bytes. For ordered IDs, the first 7 of them hold the timestamp and the rest are random:
 //!
 //! ```
 //! use short_id::{short_id_with_bytes, short_id_ordered_with_bytes};
@@ -76,19 +77,22 @@
 //! - **Fewer bytes (e.g., 4-6)**: Use for low-volume applications where you need very short IDs
 //!   and collision risk is acceptable. Keep in mind that 6 bytes provides only ~48 bits of entropy.
 //!
-//! - **Default (10 bytes)**: Recommended for most applications. Provides ~80 bits of entropy
-//!   with 14-character IDs. The [`short_id()`] and [`short_id_ordered()`] functions use this.
+//! - **Default (10 bytes)**: Recommended for most applications. Gives 14-character IDs, as
+//!   [`short_id()`] and [`short_id_ordered()`] do. Random IDs have ~80 bits of entropy; ordered
+//!   IDs have a timestamp plus 24 random bits.
 //!
 //! - **More bytes (e.g., 16-32)**: Use for high-volume applications or when you need extra
-//!   safety margin. 16 bytes provides ~128 bits of entropy.
+//!   safety margin. 16 bytes provides ~128 bits of entropy (72 random bits for ordered IDs).
 //!
 //! **Important:** Using fewer bytes significantly increases collision probability. For most users,
 //! the default [`short_id()`] and [`short_id_ordered()`] functions are recommended.
 //!
 //! # Features
 //!
-//! - **`std`** (enabled by default): Enables [`short_id_ordered()`] and [`short_id_ordered_with_bytes()`]
-//!   which need `std::time::SystemTime`
+//! - **`std`** (enabled by default): Enables ordered IDs ([`short_id_ordered()`],
+//!   [`short_id_ordered_with_bytes()`], [`ordered_id!`], [`ShortId::ordered()`]) and
+//!   [`ShortId::timestamp_micros()`]
+//! - **`serde`**: `Serialize`/`Deserialize` for [`ShortId`] as a validated string
 //!
 //! For `no_std` environments with `alloc`:
 //!
@@ -97,7 +101,8 @@
 //! short-id = { version = "0.6", default-features = false }
 //! ```
 //!
-//! In `no_std` mode, only [`short_id()`] and [`short_id_with_bytes()`] are available.
+//! In `no_std` mode, everything that generates or reads ordered IDs is unavailable, because it
+//! needs `std::time::SystemTime`.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -196,13 +201,13 @@ pub enum ShortIdError {
     /// `num_bytes` was 0.
     #[error("num_bytes must be greater than 0")]
     ZeroBytes,
-    /// `num_bytes` exceeded [`MAX_BYTES`].
+    /// `num_bytes` exceeded 32.
     #[error("num_bytes must not exceed {max} (got {requested})")]
     TooManyBytes { requested: usize, max: usize },
     /// `num_bytes` was less than 8, which is required for the timestamp prefix in ordered IDs.
     #[error("num_bytes must be at least 8 for ordered IDs (got {requested})")]
     TooFewBytesForOrdered { requested: usize },
-    /// The string is not a valid `ShortId` (wrong length or characters outside the URL-safe
+    /// The string is not a valid `ShortId` (wrong length or characters outside the
     /// URL-safe alphabet).
     #[error("string is not a valid ShortId (wrong length or invalid characters)")]
     InvalidString,
@@ -348,8 +353,13 @@ fn encode_ordered(timestamp_us: u64, num_bytes: usize) -> String {
 /// - First 7 bytes: Unix timestamp (microseconds since epoch), big-endian
 /// - Next 3 bytes: Cryptographically secure random bytes
 ///
-/// With microsecond precision, IDs created within the same microsecond will differ
-/// by their random component (16,777,216 possible values per microsecond).
+/// With microsecond precision, IDs created within the same microsecond differ
+/// only in their 24 random bits (16,777,216 possible values). They have no defined order, and a
+/// collision is unlikely but possible: the chance reaches about 50% at roughly 4,800 IDs in one
+/// microsecond. Use [`short_id_ordered_with_bytes()`] with more bytes for very high rates.
+///
+/// Ordered IDs reveal their creation time and are easier to guess than random ones. Use
+/// [`short_id()`] for tokens and other secrets.
 ///
 /// **This function requires the `std` feature** (enabled by default).
 ///
@@ -377,14 +387,14 @@ fn encode_ordered(timestamp_us: u64, num_bytes: usize) -> String {
 /// assert_ne!(id1, id2);
 /// ```
 ///
-/// Even within the same second, IDs are unique:
+/// IDs created in quick succession differ too:
 ///
 /// ```
 /// use short_id::short_id_ordered;
 ///
 /// let ids: Vec<String> = (0..10).map(|_| short_id_ordered()).collect();
 ///
-/// // All unique due to random component
+/// // Different timestamps or different random bits
 /// for i in 0..ids.len() {
 ///     for j in i+1..ids.len() {
 ///         assert_ne!(ids[i], ids[j]);
@@ -555,8 +565,8 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// let id = short_id_ordered_with_bytes(8).unwrap();
 /// assert_eq!(id.len(), 11);
-/// // Warning: No random component! Only suitable if you never generate
-/// // multiple IDs within the same microsecond.
+/// // Warning: only 1 random byte (256 values)! Only suitable if you rarely
+/// // generate multiple IDs within the same microsecond.
 /// ```
 ///
 /// Longer time-ordered IDs with extra randomness:
@@ -566,7 +576,7 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// let id = short_id_ordered_with_bytes(16).unwrap();
 /// assert_eq!(id.len(), 22);
-/// // 9 bytes random component provides excellent uniqueness
+/// // 9 random bytes (72 bits) make collisions very unlikely
 /// // even when generating millions of IDs per second
 /// ```
 #[cfg(feature = "std")]

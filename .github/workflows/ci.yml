@@ -51,3 +51,19 @@ jobs:
       - name: Build example (no_std)
         run: cargo build --example basic --no-default-features
 
+  msrv:
+    name: MSRV (1.85)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Keep in sync with rust-version in Cargo.toml
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.85.0
+
+      - name: Check (all features)
+        run: cargo check --all-features
+
+      - name: Check (no default features)
+        run: cargo check --no-default-features
