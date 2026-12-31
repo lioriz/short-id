@@ -22,7 +22,7 @@
 <!-- Please describe the tests you ran to verify your changes -->
 
 - [ ] `cargo test --all-features`
-- [ ] `cargo test --no-default-features --lib`
+- [ ] `cargo test --no-default-features`
 - [ ] `cargo clippy --all-targets --all-features -- -D warnings`
 - [ ] `cargo fmt --check`
 - [ ] Tested the example: `cargo run --example basic`

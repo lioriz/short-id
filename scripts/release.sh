@@ -39,7 +39,7 @@ git pull origin main
 echo ""
 echo "🧪 Running tests..."
 cargo test --all-features
-cargo test --no-default-features --lib
+cargo test --no-default-features
 
 # Run checks
 echo ""

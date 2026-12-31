@@ -1,17 +1,12 @@
-//! A tiny crate for generating short, URL-safe, unique identifiers.
+//! Compact 14-character URL-safe IDs, random or roughly time-ordered.
 //!
-//! Unlike full UUIDs (which are 36 characters and include hyphens), `short-id` gives you
-//! compact 14-character strings that are easy to copy, paste, and use in URLs.
+//! - [`short_id()`] gives 80 random bits. Use it for request IDs, correlation IDs, test data and
+//!   public resource IDs.
+//! - [`short_id_ordered()`] gives a microsecond timestamp followed by 24 random bits. Use it for
+//!   log entries, events and jobs that should sort by time. It reveals when it was created and is
+//!   much easier to guess than a random ID.
 //!
-//! # Goals
-//!
-//! 1. **Make it very easy to generate short random IDs** for things like request IDs,
-//!    user-facing tokens, test data, and log correlation.
-//!
-//! 2. **Provide an optional "ordered" variant** where IDs include a timestamp prefix,
-//!    so when you sort them as strings they roughly follow creation time.
-//!
-//! This crate is intentionally minimal - no configuration, no custom alphabets, no complex API.
+//! There is no configuration and no custom alphabet.
 //!
 //! # Quick Start
 //!
@@ -27,71 +22,92 @@
 //! For time-ordered IDs:
 //!
 //! ```
+//! # #[cfg(feature = "std")] {
 //! use short_id::short_id_ordered;
 //!
 //! let id1 = short_id_ordered();
-//! std::thread::sleep(std::time::Duration::from_millis(100));
+//! std::thread::sleep(std::time::Duration::from_millis(2));
 //! let id2 = short_id_ordered();
 //!
-//! // IDs from different times are different
-//! assert_ne!(id1, id2);
+//! assert!(id1 < id2);
+//! # }
 //! ```
 //!
-//! # Use Cases
+//! # How many IDs are safe?
 //!
-//! - Request IDs for logging and tracing
-//! - User-facing tokens and session IDs
-//! - Test data generation
-//! - Short URLs and resource identifiers
-//! - Any place you want something shorter and simpler than UUIDs
+//! Duplicates are unlikely, not impossible. If one would cause harm, enforce uniqueness where you
+//! store the ID and generate a new one on conflict.
 //!
-//! # Characteristics
+//! How many **random IDs** you can generate before the chance of any duplicate among them
+//! reaches 1% or 50%:
 //!
-//! - **Length**: Always exactly 14 characters (default)
-//! - **URL-safe**: Only `A-Z`, `a-z`, `0-9`, `-`, `_` (no special characters)
-//! - **Cryptographically secure**: Uses the operating system random source (via `getrandom`)
-//! - **No configuration needed**: Just call the function
+//! | Bytes | Length | Random bits | 1% | 50% |
+//! |---:|---:|---:|---:|---:|
+//! | 4 | 6 | 32 | 9,300 | 77,000 |
+//! | 6 | 8 | 48 | 2.4 million | 20 million |
+//! | 8 | 11 | 64 | 610 million | 5 billion |
+//! | 10 (default) | 14 | 80 | 156 billion | 1.3 trillion |
+//! | 16 | 22 | 128 | 2.6 × 10^18 | 2.2 × 10^19 |
 //!
-//! # Advanced: Custom Length IDs
+//! **Ordered IDs** can only collide within the same microsecond, so the rate matters, not the
+//! total. Default ordered IDs generated independently, for example on several machines, produce
+//! on average one duplicate a year at 1,000 IDs per second and one every 4 days at 10,000 per
+//! second. For high rates use [`short_id_ordered_with_bytes()`] with 16 bytes.
 //!
-//! For advanced use cases, you can control the ID length by specifying the number of
-//! bytes. For ordered IDs, the first 7 of them hold the timestamp and the rest are random:
+//! # What "ordered" means
+//!
+//! Ordered IDs sort by the timestamp inside them, which is the system clock at the moment of
+//! creation. IDs from the same microsecond have no defined order, and if a clock moves backwards
+//! or two machines' clocks disagree, the order follows the clocks.
+//!
+//! Sorting must compare bytes, as Rust strings do. Many databases compare text by language rules
+//! by default, which breaks the order: use `COLLATE "C"` in PostgreSQL or a binary collation in
+//! MySQL.
+//!
+//! # When not to use this
+//!
+//! - **Session tokens, API keys, password-reset links and other secrets.** Being hard to guess is
+//!   only one part of a safe token. If you do build one with this crate, use at least 16 bytes
+//!   with [`short_id_with_bytes()`] and never an ordered ID.
+//! - **Strictly increasing IDs**, or an order that several machines agree on.
+//! - **Primary keys at high volume**, or exchange with systems that expect a known format. Use
+//!   UUIDv7.
+//!
+//! # Custom lengths
+//!
+//! You choose the number of bytes. In ordered IDs the first 7 bytes hold the timestamp and the
+//! rest are random:
 //!
 //! ```
-//! use short_id::{short_id_with_bytes, short_id_ordered_with_bytes};
+//! use short_id::short_id_with_bytes;
 //!
-//! // Generate a shorter 8-character ID (6 bytes)
+//! // 6 bytes make 8 characters
 //! let short = short_id_with_bytes(6).unwrap();
 //! assert_eq!(short.len(), 8);
 //!
-//! // Generate a longer 22-character ID (16 bytes)
+//! // 16 bytes make 22 characters
 //! let long = short_id_with_bytes(16).unwrap();
 //! assert_eq!(long.len(), 22);
 //!
-//! // Time-ordered IDs also support custom lengths
-//! let ordered = short_id_ordered_with_bytes(12).unwrap();
+//! # #[cfg(feature = "std")] {
+//! use short_id::short_id_ordered_with_bytes;
+//!
+//! let ordered = short_id_ordered_with_bytes(16).unwrap();
+//! assert_eq!(ordered.len(), 22);
+//! # }
 //! ```
 //!
-//! **When to use custom lengths:**
+//! # Upgrading from 0.5
 //!
-//! - **Fewer bytes (e.g., 4-6)**: Use for low-volume applications where you need very short IDs
-//!   and collision risk is acceptable. Keep in mind that 6 bytes provides only ~48 bits of entropy.
-//!
-//! - **Default (10 bytes)**: Recommended for most applications. Gives 14-character IDs, as
-//!   [`short_id()`] and [`short_id_ordered()`] do. Random IDs have ~80 bits of entropy; ordered
-//!   IDs have a timestamp plus 24 random bits.
-//!
-//! - **More bytes (e.g., 16-32)**: Use for high-volume applications or when you need extra
-//!   safety margin. 16 bytes provides ~128 bits of entropy (72 random bits for ordered IDs).
-//!
-//! **Important:** Using fewer bytes significantly increases collision probability. For most users,
-//! the default [`short_id()`] and [`short_id_ordered()`] functions are recommended.
+//! The encoding changed in 0.6.0. [`ShortId`] rejects IDs created by earlier versions, and new
+//! ordered IDs sort before old ones. See the
+//! [migration guide](https://github.com/lioriz/short-id/blob/main/docs/MIGRATION-0.5-TO-0.6.md).
 //!
 //! # Features
 //!
 //! - **`std`** (enabled by default): Enables ordered IDs ([`short_id_ordered()`],
 //!   [`short_id_ordered_with_bytes()`], [`ordered_id!`], [`ShortId::ordered()`]) and
-//!   [`ShortId::timestamp_micros()`]
+//!   [`ShortId::timestamp_micros()`], which need the system clock
 //! - **`serde`**: `Serialize`/`Deserialize` for [`ShortId`] as a validated string
 //!
 //! For `no_std` environments with `alloc`:
@@ -101,8 +117,8 @@
 //! short-id = { version = "0.6", default-features = false }
 //! ```
 //!
-//! In `no_std` mode, everything that generates or reads ordered IDs is unavailable, because it
-//! needs `std::time::SystemTime`.
+//! On targets with no operating system, `getrandom` will not compile until you
+//! [provide a custom backend](https://docs.rs/getrandom/latest/getrandom/#custom-backend).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -120,6 +136,15 @@ use std::vec;
 
 use thiserror::Error;
 
+// Compile and run the examples in the Markdown docs together with the doctests.
+#[cfg(all(doctest, feature = "std"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+#[cfg(all(doctest, feature = "std"))]
+#[doc = include_str!("../docs/MIGRATION-0.5-TO-0.6.md")]
+struct MigrationGuideDoctests;
+
 /// Maximum number of random bytes allowed for custom-length ID generation.
 ///
 /// This limit prevents excessive memory allocation and ensures reasonable ID sizes.
@@ -129,7 +154,7 @@ const MAX_BYTES: usize = 32;
 ///
 /// Because the alphabet itself is sorted, lexicographic string comparison of
 /// encoded IDs matches numeric comparison of the underlying bytes. This is
-/// what makes ordered IDs actually sort by creation time as strings, which
+/// what makes ordered IDs sort by their timestamp as strings, which
 /// standard base64url does **not** guarantee (its alphabet order differs
 /// from ASCII order).
 const ALPHABET: &[u8; 64] = b"-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
@@ -264,8 +289,12 @@ fn generate_random_id(num_bytes: usize) -> String {
 
 /// Generates a random, URL-safe short ID.
 ///
-/// Creates a 14-character ID from 10 cryptographically secure random bytes,
-/// encoded with an order-preserving URL-safe alphabet (see crate docs).
+/// Creates a 14-character ID from 10 random bytes (80 bits) supplied by the operating system.
+/// See the [crate docs](crate#how-many-ids-are-safe) for how many IDs that is enough for.
+///
+/// # Panics
+///
+/// Panics if the operating system's random source is unavailable.
 ///
 /// # Examples
 ///
@@ -293,14 +322,14 @@ fn generate_random_id(num_bytes: usize) -> String {
 /// assert_eq!(id.len(), 14);
 /// ```
 ///
-/// Generate multiple unique IDs:
+/// Generate several IDs:
 ///
 /// ```
 /// use short_id::short_id;
 ///
 /// let ids: Vec<String> = (0..10).map(|_| short_id()).collect();
 ///
-/// // All IDs are unique
+/// // A duplicate among so few IDs is practically impossible
 /// for i in 0..ids.len() {
 ///     for j in i+1..ids.len() {
 ///         assert_ne!(ids[i], ids[j]);
@@ -348,20 +377,25 @@ fn encode_ordered(timestamp_us: u64, num_bytes: usize) -> String {
 
 /// Generates a time-ordered, URL-safe short ID.
 ///
-/// Creates a 14-character ID with microsecond-precision timestamp for excellent time
-/// resolution when generating IDs in rapid succession. The ID consists of:
-/// - First 7 bytes: Unix timestamp (microseconds since epoch), big-endian
-/// - Next 3 bytes: Cryptographically secure random bytes
+/// Creates a 14-character ID from:
+/// - 7 bytes: Unix timestamp in microseconds, big-endian
+/// - 3 bytes: random bytes supplied by the operating system
 ///
-/// With microsecond precision, IDs created within the same microsecond differ
-/// only in their 24 random bits (16,777,216 possible values). They have no defined order, and a
-/// collision is unlikely but possible: the chance reaches about 50% at roughly 4,800 IDs in one
-/// microsecond. Use [`short_id_ordered_with_bytes()`] with more bytes for very high rates.
+/// IDs sort by that timestamp, which is the system clock at the moment of creation. IDs created
+/// within the same microsecond have no defined order and differ only in their 24 random bits, so
+/// a duplicate is unlikely but possible. In a single burst the chance reaches about 50% at 4,800
+/// IDs in one microsecond; see the [crate docs](crate#how-many-ids-are-safe) for sustained rates.
+/// Use [`short_id_ordered_with_bytes()`] with more bytes for high rates.
 ///
-/// Ordered IDs reveal their creation time and are easier to guess than random ones. Use
-/// [`short_id()`] for tokens and other secrets.
+/// Ordered IDs reveal their creation time and are much easier to guess than random ones. Do not
+/// use them where an ID must be hard to guess.
 ///
 /// **This function requires the `std` feature** (enabled by default).
+///
+/// # Panics
+///
+/// Panics if the system clock is set before 1970, or if the operating system's random source is
+/// unavailable.
 ///
 /// # Examples
 ///
@@ -432,8 +466,7 @@ pub fn short_id_ordered() -> String {
 /// **Advanced:** Generates a random, URL-safe short ID with a custom number of bytes.
 ///
 /// This is an advanced API that allows you to control the ID length by specifying
-/// the number of random bytes to use. The ID is encoded using an order-preserving URL-safe alphabet without
-/// padding, so the resulting string length will be approximately `(num_bytes * 4) / 3`.
+/// the number of random bytes to use. The string has `num_bytes * 4 / 3` characters, rounded up.
 ///
 /// **For most users, [`short_id()`] is the recommended API.**
 ///
@@ -446,14 +479,18 @@ pub fn short_id_ordered() -> String {
 /// Returns [`ShortIdError::ZeroBytes`] if `num_bytes` is 0, or
 /// [`ShortIdError::TooManyBytes`] if `num_bytes` exceeds 32.
 ///
-/// # Security Note
+/// # Panics
 ///
-/// **Using fewer bytes reduces entropy and increases collision probability.**
-/// - 10 bytes (default): ~80 bits of entropy, collision probability ~1 in 10^24
-/// - 6 bytes: ~48 bits of entropy, collision probability ~1 in 10^14
-/// - 4 bytes: ~32 bits of entropy, collision probability ~1 in 4 billion
+/// Panics if the operating system's random source is unavailable.
 ///
-/// Choose an appropriate size based on your uniqueness requirements and expected scale.
+/// # Choosing a size
+///
+/// Fewer bytes mean duplicates sooner. The chance of any duplicate reaches 1% at about:
+/// - 4 bytes: 9,300 IDs
+/// - 6 bytes: 2.4 million IDs
+/// - 10 bytes (default): 156 billion IDs
+///
+/// See the [crate docs](crate#how-many-ids-are-safe) for the full table.
 ///
 /// # Examples
 ///
@@ -512,7 +549,7 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// This is an advanced API that allows you to control the ID length by specifying
 /// the number of bytes to use. The first 7 bytes always contain a microsecond-precision
-/// timestamp, and the remaining bytes are filled with cryptographically secure random data.
+/// timestamp, and the remaining bytes are random.
 ///
 /// **For most users, [`short_id_ordered()`] is the recommended API.**
 ///
@@ -527,9 +564,14 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 /// Returns [`ShortIdError::TooFewBytesForOrdered`] if `num_bytes` is less than 8, or
 /// [`ShortIdError::TooManyBytes`] if `num_bytes` exceeds 32.
 ///
-/// # Security Note
+/// # Panics
 ///
-/// **Using fewer random bytes (beyond the 7-byte timestamp) reduces uniqueness within the same microsecond.**
+/// Panics if the system clock is set before 1970, or if the operating system's random source is
+/// unavailable.
+///
+/// # Choosing a size
+///
+/// Fewer random bytes make a duplicate within the same microsecond more likely.
 /// - 10 bytes (default): 7 bytes timestamp + 3 bytes random (24 bits randomness per microsecond)
 /// - 8 bytes: 7 bytes timestamp + 1 random byte (only 256 values per microsecond)
 /// - 16 bytes: 7 bytes timestamp + 9 bytes random (72 bits randomness per microsecond)
@@ -800,9 +842,9 @@ mod tests {
 /// # Ordering
 ///
 /// `ShortId` implements [`Ord`] and [`PartialOrd`] via lexicographic string comparison.
-/// This ordering is meaningful only for IDs created with [`ShortId::ordered()`], where
-/// the timestamp prefix ensures creation-time order. For random IDs from
-/// [`ShortId::random()`], the ordering is arbitrary.
+/// This ordering is meaningful only for IDs created with [`ShortId::ordered()`], which sort
+/// by their embedded timestamp. IDs from the same microsecond, and random IDs from
+/// [`ShortId::random()`], sort arbitrarily.
 ///
 /// # Examples
 ///
@@ -841,7 +883,8 @@ impl ShortId {
     /// This is equivalent to calling [`short_id_ordered()`] but returns a typed [`ShortId`].
     /// Requires the `std` feature (enabled by default).
     ///
-    /// IDs generated with this method sort in creation-time order when compared with [`Ord`].
+    /// IDs generated with this method sort by their embedded timestamp when compared with [`Ord`].
+    /// IDs from the same microsecond have no defined order.
     ///
     /// # Examples
     ///
@@ -934,8 +977,9 @@ impl From<ShortId> for String {
 
 /// Attempts to wrap a `String` as a [`ShortId`].
 ///
-/// Validates that the string is exactly 14 characters long and contains only
-/// URL-safe characters (`A-Z`, `a-z`, `0-9`, `-`, `_`).
+/// Validates that the string is exactly 14 characters long, contains only
+/// URL-safe characters (`A-Z`, `a-z`, `0-9`, `-`, `_`) and ends in `-`, `F`, `V` or `k`,
+/// as every ID created by 0.6.0 or later does. IDs created by earlier versions are rejected.
 ///
 /// # Errors
 ///
@@ -967,8 +1011,9 @@ impl TryFrom<String> for ShortId {
 
 /// Attempts to wrap a `&str` as a [`ShortId`], allocating only on success.
 ///
-/// Validates that the string is exactly 14 characters long and contains only
-/// URL-safe characters (`A-Z`, `a-z`, `0-9`, `-`, `_`).
+/// Validates that the string is exactly 14 characters long, contains only
+/// URL-safe characters (`A-Z`, `a-z`, `0-9`, `-`, `_`) and ends in `-`, `F`, `V` or `k`,
+/// as every ID created by 0.6.0 or later does. IDs created by earlier versions are rejected.
 ///
 /// # Errors
 ///

@@ -3,64 +3,103 @@
 [![Crates.io](https://img.shields.io/crates/v/short-id.svg)](https://crates.io/crates/short-id)
 [![Documentation](https://docs.rs/short-id/badge.svg)](https://docs.rs/short-id)
 
-A tiny Rust library for generating short, URL-safe, unique identifiers.
-
-## What is this?
-
-Unlike full UUIDs (which are 36 characters and include hyphens), `short-id` gives you compact 14-character strings that are easy to copy, paste, and use in URLs.
-
-This library has two main goals:
-
-1. **Make it very easy to generate short random IDs** for things like request IDs, user-facing tokens, test data, and log correlation.
-
-2. **Provide an optional "ordered" variant** where IDs include a timestamp prefix, so IDs sort by creation time as plain strings. Since 0.6.0 the encoding uses an order-preserving alphabet (the 64 URL-safe characters in ASCII order), so lexicographic string order matches timestamp order.
-
-It is intentionally minimal - no configuration, no custom alphabets, no complex API. You just call:
-- `short_id()` for a random URL-safe ID
-- `short_id_ordered()` for a URL-safe ID that is roughly time-ordered
-
-This crate is for you if you want something simpler and shorter than UUIDs, and you don't need strict UUID semantics or reversibility.
-
-## Quick Start
+Compact 14-character URL-safe IDs for Rust, random or roughly time-ordered.
 
 ```rust
-use short_id::short_id;
+use short_id::{short_id, short_id_ordered};
 
-// Generate a random ID
-let id = short_id();
-println!("Request ID: {}", id);
-// Example output: "X7K9mP2nQwE-Tk"
+let id = short_id();              // random, e.g. "X7K9mP2nQwE-Tk"
+let event_id = short_id_ordered(); // starts with a timestamp, so it sorts by time
 ```
 
-## Installation
+- **`short_id()`** gives 80 random bits. Use it for request IDs, correlation IDs, test data and
+  public resource IDs.
+- **`short_id_ordered()`** gives a microsecond timestamp followed by 24 random bits. Use it for
+  log entries, events and jobs that should sort by time. It reveals when it was created and is
+  much easier to guess than a random ID.
 
-Add this to your `Cargo.toml`:
+An ID is short because it carries fewer random bits than a UUID. Duplicates are unlikely, not
+impossible: see [How many IDs are safe?](#how-many-ids-are-safe) and
+[When not to use this](#when-not-to-use-this).
+
+## Installation
 
 ```toml
 [dependencies]
 short-id = "0.6"
 ```
 
+Upgrading from 0.5 or earlier? The encoding changed in 0.6.0. If you store IDs, read the
+[migration guide](docs/MIGRATION-0.5-TO-0.6.md) first.
+
+## How many IDs are safe?
+
+If a duplicate would cause harm, put a unique constraint on the column and generate a new ID when
+an insert conflicts. These figures tell you how often that will happen.
+
+**Random IDs**: how many you can generate before the chance of *any* duplicate among them reaches:
+
+| Bytes | Length | Random bits | 1 in a million | 1% | 50% |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 6 | 32 | 93 | 9,300 | 77,000 |
+| 6 | 8 | 48 | 24,000 | 2.4 million | 20 million |
+| 8 | 11 | 64 | 6 million | 610 million | 5 billion |
+| **10 (default)** | **14** | **80** | **1.6 billion** | **156 billion** | **1.3 trillion** |
+| 16 | 22 | 128 | 2.6 × 10^16 | 2.6 × 10^18 | 2.2 × 10^19 |
+
+**Ordered IDs** can only collide within the same microsecond, so the rate matters, not the total.
+For default 14-character ordered IDs generated independently, for example on several machines:
+
+| Sustained rate | Average time between duplicates |
+|---:|---:|
+| 100 per second | about 100 years |
+| 1,000 per second | about 1 year |
+| 10,000 per second | about 4 days |
+| 100,000 per second | about 1 hour |
+
+In a single burst, the chance of a duplicate reaches 1% at about 580 IDs in one microsecond and 50%
+at about 4,800. For high rates use `short_id_ordered_with_bytes(16)`: 22 characters with 72 random
+bits.
+
+## What "ordered" means
+
+Ordered IDs sort by the timestamp inside them, which is the system clock at the moment of creation.
+
+- IDs created in the same microsecond have no defined order. There is no counter.
+- If the clock moves backwards, or two machines' clocks disagree, the order follows the clocks and
+  not the real sequence of events.
+- Sorting must compare bytes, as Rust strings do. Many databases compare text by language rules
+  instead, which breaks the order. In PostgreSQL declare the column `COLLATE "C"`; in MySQL use a
+  binary collation such as `utf8mb4_bin`. A case-insensitive collation is worse: it also treats
+  different IDs as equal, for random IDs too.
+
+## Compared with other IDs
+
+| | Length | Random bits | Timestamp | Sorts by time | Standard |
+|---|---:|---:|---|---|---|
+| `short_id()` | 14 | 80 | none | no | no |
+| `short_id_ordered()` | 14 | 24 | microseconds | yes, roughly | no |
+| Nano ID (default) | 21 | 126 | none | no | no, but available in many languages |
+| ULID | 26 | 80 | milliseconds | yes | public spec |
+| UUIDv7 | 36 | 74 | milliseconds | yes | RFC 9562 |
+
+Choose `short-id` when a short string matters more than the extra random bits or a shared standard.
+
+## When not to use this
+
+- **Session tokens, API keys, password-reset links and other secrets.** Being hard to guess is only
+  one part of a safe token; expiry, storage and revocation are up to you. If you do build one with
+  this crate, use at least `short_id_with_bytes(16)` and never an ordered ID.
+- **IDs that must not reveal when they were created.** Use random IDs, not ordered ones.
+- **Strictly increasing IDs**, or an order that several machines agree on. You need a counter or a
+  coordinated generator.
+- **Primary keys at high volume or across many systems.** UUIDv7 has more random bits, a standard
+  and native database types.
+- **Exchange with other languages or systems** that expect a known ID format.
+
 ## Usage
 
-### Random IDs
-
-Perfect for request IDs, session tokens, or any unique identifier:
-
-```rust
-use short_id::short_id;
-
-let request_id = short_id();
-let session_id = short_id();
-let token = short_id();
-
-// Each ID is 14 characters, URL-safe, and unique
-assert_eq!(request_id.len(), 14);
-```
-
-### Time-Ordered IDs
-
-For IDs that roughly sort by creation time:
+### Time-ordered IDs
 
 ```rust
 use short_id::short_id_ordered;
@@ -69,18 +108,48 @@ let id1 = short_id_ordered();
 std::thread::sleep(std::time::Duration::from_millis(2));
 let id2 = short_id_ordered();
 
-// IDs sort chronologically (microsecond precision)
 assert!(id1 < id2);
 ```
 
-**Note:** The timestamp has **microsecond precision**, so IDs generated just a few microseconds apart will have different timestamps and sort correctly. IDs generated within the same microsecond have no defined order and differ only in their 24 random bits, so a collision is unlikely but possible: the chance reaches about 50% at roughly 4,800 IDs in one microsecond. If you generate IDs at very high rates, use `short_id_ordered_with_bytes()` with more bytes.
+### Typed wrapper
 
-This is useful for:
-- Log entries that should sort by time
-- Event IDs in chronological order  
-- Resource IDs where temporal order matters
+```rust
+use short_id::ShortId;
 
-### Convenience Macros
+let random = ShortId::random();
+let ordered = ShortId::ordered();
+let created_at = ordered.timestamp_micros(); // microseconds since the Unix epoch
+
+// Convert to and from strings. Parsing validates the ID.
+let s: String = random.into();
+let parsed = ShortId::try_from(s).unwrap();
+```
+
+Random and ordered IDs share this type, and nothing in the string tells them apart. Sorting and
+`timestamp_micros()` are meaningful only for IDs you know are ordered.
+
+### Custom lengths
+
+You choose the number of bytes. In ordered IDs the first 7 bytes hold the timestamp and the rest are
+random.
+
+```rust
+use short_id::{short_id_with_bytes, short_id_ordered_with_bytes};
+
+let short = short_id_with_bytes(6).unwrap();
+assert_eq!(short.len(), 8);
+
+let long = short_id_with_bytes(16).unwrap();
+assert_eq!(long.len(), 22);
+
+let ordered = short_id_ordered_with_bytes(16).unwrap();
+assert_eq!(ordered.len(), 22);
+```
+
+Pick the size from the [tables above](#how-many-ids-are-safe). `ShortId` holds only the default
+14-character size; other lengths are plain `String`s.
+
+### Macros
 
 ```rust
 use short_id::{id, ordered_id};
@@ -89,120 +158,55 @@ let random = id!();          // Same as short_id()
 let ordered = ordered_id!(); // Same as short_id_ordered()
 ```
 
-### Typed Wrapper
+## API overview
 
-```rust
-use short_id::ShortId;
+| Item | Returns | Needs `std` |
+|---|---|---|
+| `short_id()`, `id!()` | `String` | no |
+| `short_id_ordered()`, `ordered_id!()` | `String` | yes |
+| `short_id_with_bytes(1..=32)` | `Result<String, ShortIdError>` | no |
+| `short_id_ordered_with_bytes(8..=32)` | `Result<String, ShortIdError>` | yes |
+| `ShortId::random()` | `ShortId` | no |
+| `ShortId::ordered()` | `ShortId` | yes |
+| `ShortId::as_str()` | `&str` | no |
+| `ShortId::timestamp_micros()` | `u64` | yes |
 
-let id = ShortId::random();   // Returns ShortId newtype
-let id = ShortId::ordered();  // Time-ordered variant
+`ShortId` implements `Display`, `AsRef<str>`, `FromStr`, `TryFrom<String>`, `TryFrom<&str>`, `Ord`
+and `Hash`, and converts into `String`.
 
-// Convert to/from String (parsing validates the ID)
-let s: String = id.into();
-let id = ShortId::try_from(s).unwrap();
-```
+Random bytes come from the operating system through [`getrandom`](https://docs.rs/getrandom).
+Generating an ID panics if that source is unavailable, and generating an ordered ID panics if the
+system clock is set before 1970.
 
-## Advanced: Custom Length IDs
+IDs use only `A-Z`, `a-z`, `0-9`, `-` and `_`. The alphabet is in ASCII order, unlike base64url, so
+that ordered IDs sort correctly as strings.
 
-For advanced use cases, you can control the ID length by specifying the number of bytes. For ordered IDs, the first 7 of them hold the timestamp and the rest are random:
+## Features
 
-```rust
-use short_id::{short_id_with_bytes, short_id_ordered_with_bytes};
+- `std` (default): ordered IDs and `timestamp_micros()`, which need the system clock
+- `serde`: `Serialize` and `Deserialize` for `ShortId`, as a validated string
 
-// Generate a shorter 8-character ID (6 bytes)
-let short = short_id_with_bytes(6).unwrap();
-assert_eq!(short.len(), 8);
+### `no_std`
 
-// Generate a longer 22-character ID (16 bytes)
-let long = short_id_with_bytes(16).unwrap();
-assert_eq!(long.len(), 22);
-
-// Time-ordered IDs also support custom lengths
-let ordered = short_id_ordered_with_bytes(12).unwrap();
-```
-
-**When to use custom lengths:**
-
-- **Fewer bytes (e.g., 4-6)**: Use for low-volume applications where you need very short IDs and collision risk is acceptable. Keep in mind that 6 bytes provides only ~48 bits of entropy (~1 in 10^14 collision probability).
-
-- **Default (10 bytes)**: Recommended for most applications. Gives 14-character IDs, as `short_id()` and `short_id_ordered()` do. Random IDs have ~80 bits of entropy (~1 in 10^24 chance that two given IDs collide); ordered IDs have a timestamp plus 24 random bits.
-
-- **More bytes (e.g., 16-32)**: Use for high-volume applications or when you need extra safety margin. 16 bytes provides ~128 bits of entropy (72 random bits for ordered IDs).
-
-**Important:** Using fewer bytes significantly increases collision probability. For most users, the default `short_id()` and `short_id_ordered()` functions are recommended.
-
-## API Reference
-
-**Functions:**
-- `short_id() -> String` - Generate a random 14-character ID (recommended)
-- `short_id_ordered() -> String` - Generate a time-ordered 14-character ID (requires `std`)
-- `short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError>` - Advanced: custom length random ID
-- `short_id_ordered_with_bytes(num_bytes: usize) -> Result<String, ShortIdError>` - Advanced: custom length time-ordered ID (requires `std`)
-
-**Macros:**
-- `id!()` - Shorthand for `short_id()`
-- `ordered_id!()` - Shorthand for `short_id_ordered()`
-
-**Type:**
-- `ShortId` - Newtype wrapper with methods:
-  - `ShortId::random() -> Self`
-  - `ShortId::ordered() -> Self` (requires `std`)
-  - `as_str(&self) -> &str`
-  - `timestamp_micros(&self) -> u64` - embedded timestamp of an ordered ID (requires `std`)
-  - Implements: `Display`, `AsRef<str>`, `TryFrom<String>`, `TryFrom<&str>`, `From<ShortId> for String`
-
-Default IDs are:
-- Exactly 14 characters
-- URL-safe: `A-Z`, `a-z`, `0-9`, `-`, `_`
-- Cryptographically secure (operating system random source via `getrandom`)
-- Encoded with an order-preserving URL-safe alphabet (not base64url; changed in 0.6.0 so ordered IDs sort correctly as strings)
-- Random IDs: ~80 bits of entropy (10 random bytes)
-- Ordered IDs: 7-byte microsecond timestamp plus 24 random bits (3 random bytes). They reveal their creation time and are easier to guess, so use `short_id()` for tokens and other secrets
-
-## `no_std` Support
-
-This crate works in `no_std` environments with `alloc`:
+Without `std` the crate needs only `alloc`:
 
 ```toml
 [dependencies]
 short-id = { version = "0.6", default-features = false }
 ```
 
-**Note:** In `no_std` mode, everything that generates or reads ordered IDs is unavailable (`short_id_ordered()`, `short_id_ordered_with_bytes()`, `ordered_id!()`, `ShortId::ordered()` and `timestamp_micros()`), because it needs `std::time::SystemTime`.
-
-## Features
-
-- `std` (default): enables ordered IDs and `timestamp_micros()`
-- `serde`: `Serialize`/`Deserialize` for `ShortId` as a validated string
+On targets with no operating system, `getrandom` has no random source of its own and will not
+compile until you
+[provide a custom backend](https://docs.rs/getrandom/latest/getrandom/#custom-backend).
 
 ## Rust version
 
-Edition 2024, MSRV 1.85 (declared via `rust-version` and checked in CI).
+Edition 2024, MSRV 1.85, checked in CI.
 
 ## Contributing
 
-Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-### For Maintainers
-
-Releases are automated via GitHub Actions. See [RELEASE.md](RELEASE.md) for full details.
-
-**Quick release:**
-```bash
-# Update Cargo.toml and CHANGELOG.md
-git add Cargo.toml CHANGELOG.md
-git commit -m "Release v0.X.Y"
-git push origin main
-
-# Tag triggers automatic publish to crates.io
-git tag v0.X.Y
-git push origin v0.X.Y
-```
-
-Or use the release script:
-```bash
-./scripts/release.sh 0.X.Y
-```
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see
+[SECURITY.md](SECURITY.md). Maintainers: see [RELEASE.md](RELEASE.md).
 
 ## License
 

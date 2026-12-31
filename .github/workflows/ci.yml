@@ -19,7 +19,7 @@ jobs:
         toolchain: [stable, beta, nightly]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
@@ -42,21 +42,26 @@ jobs:
       - name: Run tests (all features)
         run: cargo test --all-features
 
+      # These also build every example and, with std, run the examples in README.md
+      # and the migration guide
       - name: Run tests (no default features)
-        run: cargo test --no-default-features --lib
+        run: cargo test --no-default-features
 
-      - name: Build example
-        run: cargo build --example basic --all-features
+      - name: Run tests (no_std with serde)
+        run: cargo test --no-default-features --features serde
 
-      - name: Build example (no_std)
-        run: cargo build --example basic --no-default-features
+      - name: Build docs
+        if: matrix.toolchain == 'stable'
+        run: cargo doc --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
 
   msrv:
     name: MSRV (1.85)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Keep in sync with rust-version in Cargo.toml
       - name: Install Rust toolchain

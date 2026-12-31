@@ -7,7 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.6.1]
+## [0.6.2] - 2026-12-31
+
+Documentation, tests and tooling only; the code and the ID format are the same as 0.6.0.
+
+### Added
+- Migration guide from 0.5 to 0.6, with a function that converts old IDs. It covers a problem that
+  the 0.6.0 notes did not mention: ordered IDs created by 0.6 sort before all those created by 0.5
+- Tables that show how many IDs you can generate before duplicates become likely, including
+  sustained rates for ordered IDs
+- "When not to use this", and a comparison with Nano ID, ULID and UUIDv7
+- Warning that database text columns need a binary collation for ordered IDs to sort correctly
+- Documented when generating an ID panics, and that targets without an operating system need a
+  custom `getrandom` backend
+- `SECURITY.md`
+- Release dates in this changelog
+- Dependabot for Cargo and GitHub Actions
+
+### Fixed
+- Docs no longer call IDs unique, recommend `short_id()` for session tokens and other secrets, or
+  say that ordered IDs always sort by creation time
+- `ShortId` parsing docs now mention the check on the last character
+- `cargo test --no-default-features` failed because two examples and two doctests used ordered IDs
+- `CONTRIBUTING.md` asked for Rust 1.56 instead of 1.85
+- docs.rs now shows the `serde` implementations
+
+### Changed
+- CI runs all tests and examples without default features, tests `serde` without `std`, runs the
+  README and migration guide examples, and fails on documentation warnings
+- Updated `actions/checkout` to v7 and `softprops/action-gh-release` to v3
+
+## [0.6.1] - 2026-12-30
 
 Documentation and tooling only; the code and the ID format are the same as 0.6.0.
 
@@ -33,7 +63,7 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
   the tag. The tag already makes GitHub Actions publish, so the second publish
   could only fail
 
-## [0.6.0]
+## [0.6.0] - 2026-12-25
 
 ### Changed
 - **BREAKING**: IDs are now encoded with an order-preserving alphabet (the 64
@@ -64,7 +94,7 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
   byte-order preservation of the encoding, timestamp round-trip, and serde
   round-trip/validation
 
-## [0.5.1]
+## [0.5.1] - 2026-12-25
 
 ### Fixed
 - README updated for the 0.5.0 API: correct version (`0.5`), `.unwrap()` on the
@@ -82,7 +112,7 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
 ### Added
 - `FromStr` implementation for `ShortId` (idiomatic parsing, alongside `TryFrom`)
 
-## [0.5.0]
+## [0.5.0] - 2026-04-03
 
 ### Added
 - `ShortIdError` enum for error handling in the advanced API, implemented via `thiserror`
@@ -110,12 +140,12 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
 - `test_shortid_try_from_invalid_chars` was testing a 15-character string, so it was rejected
   by the length check before reaching character validation; fixed with an exact 14-char string
 
-## [0.4.1]
+## [0.4.1] - 2025-11-25
 
 ### Changed
 - Internal code formatting improvements (no functional changes)
 
-## [0.4.0]
+## [0.4.0] - 2025-11-25
 
 ### Added
 - **Advanced API for custom-length IDs**:
@@ -143,7 +173,7 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
 - Updated README with advanced API usage guide and examples
 - Improved time-ordered ID example to use microsecond sleep (2μs) to better demonstrate microsecond precision
 
-## [0.3.0]
+## [0.3.0] - 2025-11-18
 
 ### Added
 - **Convenience macros** for ergonomic ID generation:
@@ -163,7 +193,7 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
 - Updated `examples/basic.rs` to showcase functions, macros, and typed wrapper
 - Expanded documentation with examples for all API variants
 
-## [0.2.3]
+## [0.2.3] - 2025-11-16
 
 ### Changed
 - **BREAKING**: `short_id_ordered()` now uses **microseconds** (8 bytes) instead of seconds (4 bytes) for the timestamp
@@ -173,7 +203,7 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
   - IDs created within the same **microsecond** differ by their random component (65,536 variations)
   - Range: ~584,542 years from Unix epoch (plenty for any application)
 
-## [0.1.0]
+## [0.1.0] - 2025-11-14
 
 ### Added
 - Initial release of `short-id` crate
@@ -207,7 +237,8 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
 - MIT License
 - Professional README with usage examples
 
-[Unreleased]: https://github.com/lioriz/short-id/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/lioriz/short-id/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/lioriz/short-id/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/lioriz/short-id/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/lioriz/short-id/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/lioriz/short-id/compare/v0.5.0...v0.5.1

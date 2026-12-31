@@ -1,6 +1,6 @@
 [package]
 name = "short-id"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 rust-version = "1.85"
 description = "Tiny crate for generating short, URL-safe, random or time-ordered IDs."
@@ -26,6 +26,9 @@ serde = { version = "1", default-features = false, features = ["alloc"], optiona
 default = ["std"]
 std = ["thiserror/std"]
 serde = ["dep:serde"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dev-dependencies]
 serde_json = "1"
