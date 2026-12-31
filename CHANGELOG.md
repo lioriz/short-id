@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Test that the alphabet is in ASCII order
+- Scripts in `scripts/sort-order` that measure how ordered IDs sort, before and after 0.6.0
+
+### Fixed
+- The migration guide and the 0.5.1 notes described the sorting bug of 0.5 and earlier as limited to
+  IDs created close together. It also affects IDs created days apart, and from July 24, 2027, new
+  ordered IDs from those versions will sort before all their earlier ones. The guide now says so
+
 ## [0.6.2] - 2026-12-31
 
 Documentation, tests and tooling only; the code and the ID format are the same as 0.6.0.
