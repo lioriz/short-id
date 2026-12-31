@@ -15,7 +15,7 @@ When contributing, please keep this philosophy in mind.
 
 ### Prerequisites
 
-- Rust 1.56+ (for edition 2021 support)
+- Rust 1.85+ (the crate uses edition 2024)
 - Git
 
 ### Setting Up
@@ -38,7 +38,7 @@ When contributing, please keep this philosophy in mind.
 cargo test --all-features
 
 # Run tests in no_std mode
-cargo test --no-default-features --lib
+cargo test --no-default-features
 
 # Check formatting
 cargo fmt --check
@@ -53,6 +53,8 @@ cargo doc --no-deps --open
 ## How to Contribute
 
 ### Reporting Bugs
+
+For security problems, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 Open an issue on GitHub with:
 - A clear description of the bug
@@ -88,6 +90,7 @@ If yes, open an issue describing:
 3. **Test your changes:**
    ```bash
    cargo test --all-features
+   cargo test --no-default-features
    cargo clippy --all-targets --all-features -- -D warnings
    cargo fmt
    ```
@@ -125,7 +128,7 @@ If yes, open an issue describing:
 - All public functions must have doc comments
 - Include examples in doc comments
 - Examples must work as doc tests
-- Update README.md if public API changes
+- Update README.md if public API changes. Its examples run as doc tests too
 
 ## Testing
 

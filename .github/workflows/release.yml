@@ -21,7 +21,7 @@ jobs:
       contents: write  # Required to create GitHub releases
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -53,10 +53,7 @@ jobs:
         run: cargo test --all-features
 
       - name: Run tests (no default features)
-        run: cargo test --no-default-features --lib
-
-      - name: Build example
-        run: cargo build --example basic --all-features
+        run: cargo test --no-default-features
 
       - name: Publish to crates.io
         env:
@@ -75,11 +72,9 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           body_path: release_notes.md
           draft: false
           prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
