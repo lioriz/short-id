@@ -1197,6 +1197,12 @@ mod shortid_tests {
         }
     }
 
+    #[test]
+    fn test_alphabet_is_in_ascii_order() {
+        // String order matches byte order only if larger values have larger character codes.
+        assert!(ALPHABET.is_sorted());
+    }
+
     #[cfg(feature = "std")]
     #[test]
     fn test_encode_is_order_preserving_for_bytes() {

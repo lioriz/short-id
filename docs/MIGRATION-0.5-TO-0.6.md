@@ -15,6 +15,7 @@ code, 0.5.0 had its own breaking changes: see the [changelog](../CHANGELOG.md).
 | Store random IDs as strings and compare them for equality | Nothing. Old and new IDs can share a column |
 | Parse stored IDs into `ShortId` | [Old IDs are now rejected](#old-ids-are-rejected-by-shortid) |
 | Sort stored ordered IDs | [New IDs sort before all old ones](#new-ordered-ids-sort-before-old-ones) |
+| Sort ordered IDs and plan to stay on 0.5 | [Their order is wrong, and it gets worse in July 2027](#old-ordered-ids-do-not-sort-reliably) |
 | Run 0.5 and 0.6 services that exchange `ShortId`s | [Upgrade them in the right order](#running-both-versions-at-once) |
 | Read the timestamp out of ordered IDs with your own code | The timestamp is now 7 bytes, not 8, and the alphabet differs. Use `ShortId::timestamp_micros()` |
 
@@ -78,6 +79,16 @@ assert!(matches!(read_id("0aEcbYohAcVGA-".into()), Ok(StoredId::Current(_))));
 **Convert old IDs.** Do this only if you can update every place that holds the ID, including foreign
 keys, in one step. [How to convert](#converting-old-ids) is below.
 
+## Old ordered IDs do not sort reliably
+
+This is the bug that 0.6.0 fixed. It is not limited to IDs created close together. In a simulation
+of IDs created in 2026, 3% to 21% of pairs were in the wrong order for every gap from 5 microseconds
+to ten days. You can measure it with [these scripts](../scripts/sort-order/README.md).
+
+It gets worse if you stay on 0.5 or earlier. From July 24, 2027, at 01:40 UTC, and for more than
+four months, every ordered ID that those versions create will sort before all the ordered IDs they
+created until then. Upgrade before that date if you rely on the order.
+
 ## New ordered IDs sort before old ones
 
 Old ordered IDs start with `A`. New ones start with `0`, which comes earlier in ASCII. In a column
@@ -94,8 +105,8 @@ Any of these fixes it:
   ORDER BY right(id, 1) IN ('A', 'Q', 'g', 'w') DESC, id COLLATE "C"
   ```
 
-  Old IDs created close together can still be out of order among themselves. That was the bug that
-  0.6.0 fixed.
+  This only puts the two groups in the right order. The old IDs stay
+  [out of order among themselves](#old-ordered-ids-do-not-sort-reliably).
 
 ## Converting old IDs
 
