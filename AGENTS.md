@@ -16,5 +16,6 @@ Also while it is free:
 - Don't rerun a failed job before you know why it failed.
 - Ask the owner before any run of more than 30 minutes.
 - Tell the owner which workflows waste minutes.
-- Every workflow has `concurrency` with `cancel-in-progress`, and every job has `timeout-minutes`. If
-  an existing workflow lacks one, tell the owner and don't change it before they agree.
+- Every workflow has `concurrency` with `cancel-in-progress`, and every job has `timeout-minutes`.
+  `cancel-in-progress` is `true`, but `false` for releases, which must not stop halfway. If an
+  existing workflow lacks one, tell the owner and don't change it before they agree.
