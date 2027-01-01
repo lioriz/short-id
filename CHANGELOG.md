@@ -11,9 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/sort-order/loop.sh`, which measures the order of IDs created in a fast loop
 
 ### Fixed
-- The page about the sort order bug now says that IDs increase in the order in which they are
-  created, which can differ from the order in which threads store them, and describes the order
-  between processes more precisely
+- The docs now give the limits of the order that 0.6.3 added: threads that create IDs at the same
+  time, two copies of the crate in one program, and timestamps that run ahead of the clock
 
 ## [0.6.3] - 2027-01-01
 

@@ -47,7 +47,7 @@ an insert conflicts. These figures tell you how often that will happen.
 | **10 (default)** | **14** | **80** | **1.6 billion** | **156 billion** | **1.3 trillion** |
 | 16 | 22 | 128 | 2.6 × 10^16 | 2.6 × 10^18 | 2.2 × 10^19 |
 
-**Ordered IDs** created by one running process never repeat. IDs from different processes can
+**Ordered IDs** created by one running process are all different. IDs from different processes can
 collide, but only within the same microsecond, so the rate matters, not the total. For default
 14-character ordered IDs generated independently, for example on several machines:
 
@@ -65,9 +65,11 @@ For high rates use `short_id_ordered_with_bytes(16)`: 22 characters with 72 rand
 Ordered IDs sort by the timestamp inside them.
 
 - **Within one running process**, every ordered ID sorts after all those created before it, on any
-  thread. This needs 0.6.3 or later. Before that, IDs from the same microsecond had no defined order.
+  thread. If two threads create IDs at the same time, either ID can be the smaller one. This needs
+  0.6.3 or later: before that, IDs from the same microsecond had no defined order.
 - **Between processes or machines, and after a restart**, the order follows the clocks and not the
-  real sequence of events. IDs from the same microsecond have no defined order.
+  real sequence of events. IDs from the same microsecond have no defined order. The same is true
+  between two copies of the crate in one program, for example two versions or a plugin with its own.
 - The timestamp is the system clock, or one microsecond after the previous ordered ID if the clock
   has not passed that yet. So after a burst of more than one ID per microsecond, or after the clock
   was set back, timestamps run ahead of the clock until it catches up or the process restarts.
