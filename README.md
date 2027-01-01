@@ -47,27 +47,30 @@ an insert conflicts. These figures tell you how often that will happen.
 | **10 (default)** | **14** | **80** | **1.6 billion** | **156 billion** | **1.3 trillion** |
 | 16 | 22 | 128 | 2.6 × 10^16 | 2.6 × 10^18 | 2.2 × 10^19 |
 
-**Ordered IDs** can only collide within the same microsecond, so the rate matters, not the total.
-For default 14-character ordered IDs generated independently, for example on several machines:
+**Ordered IDs** created by one running process never repeat. IDs from different processes can
+collide, but only within the same microsecond, so the rate matters, not the total. For default
+14-character ordered IDs generated independently, for example on several machines:
 
-| Sustained rate | Average time between duplicates |
+| Sustained rate, all together | Average time between duplicates |
 |---:|---:|
 | 100 per second | about 100 years |
 | 1,000 per second | about 1 year |
 | 10,000 per second | about 4 days |
 | 100,000 per second | about 1 hour |
 
-In a single burst, the chance of a duplicate reaches 1% at about 580 IDs in one microsecond and 50%
-at about 4,800. For high rates use `short_id_ordered_with_bytes(16)`: 22 characters with 72 random
-bits.
+For high rates use `short_id_ordered_with_bytes(16)`: 22 characters with 72 random bits.
 
 ## What "ordered" means
 
-Ordered IDs sort by the timestamp inside them, which is the system clock at the moment of creation.
+Ordered IDs sort by the timestamp inside them.
 
-- IDs created in the same microsecond have no defined order. There is no counter.
-- If the clock moves backwards, or two machines' clocks disagree, the order follows the clocks and
-  not the real sequence of events.
+- **Within one running process**, every ordered ID sorts after all those created before it, on any
+  thread. This needs 0.6.3 or later. Before that, IDs from the same microsecond had no defined order.
+- **Between processes or machines, and after a restart**, the order follows the clocks and not the
+  real sequence of events. IDs from the same microsecond have no defined order.
+- The timestamp is the system clock, or one microsecond after the previous ordered ID if the clock
+  has not passed that yet. So after a burst of more than one ID per microsecond, or after the clock
+  was set back, timestamps run ahead of the clock until it catches up or the process restarts.
 - Sorting must compare bytes, as Rust strings do. Many databases compare text by language rules
   instead, which breaks the order. In PostgreSQL declare the column `COLLATE "C"`; in MySQL use a
   binary collation such as `utf8mb4_bin`. A case-insensitive collation is worse: it also treats
@@ -91,7 +94,7 @@ Choose `short-id` when a short string matters more than the extra random bits or
   one part of a safe token; expiry, storage and revocation are up to you. If you do build one with
   this crate, use at least `short_id_with_bytes(16)` and never an ordered ID.
 - **IDs that must not reveal when they were created.** Use random IDs, not ordered ones.
-- **Strictly increasing IDs**, or an order that several machines agree on. You need a counter or a
+- **An order that several processes or machines agree on.** You need a database sequence or another
   coordinated generator.
 - **Primary keys at high volume or across many systems.** UUIDv7 has more random bits, a standard
   and native database types.
@@ -105,7 +108,6 @@ Choose `short-id` when a short string matters more than the extra random bits or
 use short_id::short_id_ordered;
 
 let id1 = short_id_ordered();
-std::thread::sleep(std::time::Duration::from_millis(2));
 let id2 = short_id_ordered();
 
 assert!(id1 < id2);

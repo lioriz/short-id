@@ -7,14 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Test that the alphabet is in ASCII order
-- Scripts in `scripts/sort-order` that measure how ordered IDs sort, before and after 0.6.0
+## [0.6.3] - 2027-01-01
+
+The ID format and the API are the same as in 0.6.0.
 
 ### Fixed
+- Ordered IDs created by one running process now always increase, on any thread, and never repeat.
+  Until now, IDs from the same microsecond had no defined order: in a fast loop, about a third of
+  them sorted before the previous one
 - The migration guide and the 0.5.1 notes described the sorting bug of 0.5 and earlier as limited to
   IDs created close together. It also affects IDs created days apart, and from July 24, 2027, new
   ordered IDs from those versions will sort before all their earlier ones. The guide now says so
+
+### Changed
+- To keep the order, the timestamp in an ordered ID can now be later than the system clock. This
+  happens after a burst of more than one ID per microsecond, or after the clock was set back, until
+  the clock catches up or the process restarts
+
+### Added
+- [The sort order bug](docs/SORT-ORDER-BUG.md): which versions are affected, how often the order was
+  wrong, and how to check your own code for the same problem
+- Tests that the alphabet is in ASCII order, and that IDs increase without a pause between them,
+  across threads and across lengths
+- Scripts in `scripts/sort-order` that measure how ordered IDs sort, before and after 0.6.0
 
 ## [0.6.2] - 2026-12-31
 
@@ -246,7 +261,8 @@ Documentation and tooling only; the code and the ID format are the same as 0.6.0
 - MIT License
 - Professional README with usage examples
 
-[Unreleased]: https://github.com/lioriz/short-id/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/lioriz/short-id/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/lioriz/short-id/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/lioriz/short-id/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/lioriz/short-id/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/lioriz/short-id/compare/v0.5.1...v0.6.0

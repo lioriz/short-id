@@ -202,6 +202,57 @@ fn test_short_id_ordered_newtype_sorts_by_creation_time() {
     );
 }
 
+// Without a pause, several IDs fall in the same microsecond
+#[cfg(feature = "std")]
+#[test]
+fn test_ordered_ids_increase_in_a_tight_loop() {
+    let ids: Vec<String> = (0..20_000).map(|_| short_id_ordered()).collect();
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn test_ordered_ids_of_different_lengths_increase_together() {
+    let ids: Vec<String> = (0..20_000)
+        .map(|i| short_id_ordered_with_bytes(8 + i % 25).unwrap())
+        .collect();
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn test_ordered_ids_increase_across_threads() {
+    use std::{collections::HashSet, sync::Mutex, thread};
+
+    // Each ID is created while the lock is held, so the list is in creation order
+    let in_order = Mutex::new(Vec::new());
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..5_000 {
+                    let mut ids = in_order.lock().unwrap();
+                    ids.push(ShortId::ordered());
+                }
+            });
+        }
+    });
+    let in_order = in_order.into_inner().unwrap();
+    assert!(in_order.windows(2).all(|pair| pair[0] < pair[1]));
+
+    // Without the lock, the threads create IDs at the same time
+    let per_thread: Vec<Vec<String>> = thread::scope(|scope| {
+        let handles: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| (0..5_000).map(|_| short_id_ordered()).collect()))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for ids in &per_thread {
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+    let distinct: HashSet<&String> = per_thread.iter().flatten().collect();
+    assert_eq!(distinct.len(), 20_000);
+}
+
 // Boundary values for short_id_with_bytes
 #[test]
 fn test_short_id_with_bytes_min_boundary() {
