@@ -90,9 +90,9 @@ assert!(id1 < id2);
 
 They read the real clock, so they could only check the moment they happened to run. In a later
 measurement with 1,500 runs of all three, at least one failed in 81 runs, about 5%. They also ran
-rarely, because there
-were no commits between April 3 and December 24, 2026. The bug was found in December 2026, in a
-stress test of the library.
+rarely, because there were no commits between April 3 and December 24, 2026. The bug was found in
+December 2026, when the maintainer asked an AI assistant to go over edge cases and stress test the
+library.
 
 With the alphabet in a constant, this line would have failed every time:
 
