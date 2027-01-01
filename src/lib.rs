@@ -26,7 +26,6 @@
 //! use short_id::short_id_ordered;
 //!
 //! let id1 = short_id_ordered();
-//! std::thread::sleep(std::time::Duration::from_millis(2));
 //! let id2 = short_id_ordered();
 //!
 //! assert!(id1 < id2);
@@ -49,16 +48,23 @@
 //! | 10 (default) | 14 | 80 | 156 billion | 1.3 trillion |
 //! | 16 | 22 | 128 | 2.6 × 10^18 | 2.2 × 10^19 |
 //!
-//! **Ordered IDs** can only collide within the same microsecond, so the rate matters, not the
-//! total. Default ordered IDs generated independently, for example on several machines, produce
-//! on average one duplicate a year at 1,000 IDs per second and one every 4 days at 10,000 per
-//! second. For high rates use [`short_id_ordered_with_bytes()`] with 16 bytes.
+//! **Ordered IDs** created by one running process never repeat. IDs from different processes can
+//! collide, but only within the same microsecond, so the rate matters, not the total. Default
+//! ordered IDs generated independently, for example on several machines, produce on average one
+//! duplicate a year at 1,000 IDs per second in total, and one every 4 days at 10,000 per second.
+//! For high rates use [`short_id_ordered_with_bytes()`] with 16 bytes.
 //!
 //! # What "ordered" means
 //!
-//! Ordered IDs sort by the timestamp inside them, which is the system clock at the moment of
-//! creation. IDs from the same microsecond have no defined order, and if a clock moves backwards
-//! or two machines' clocks disagree, the order follows the clocks.
+//! Ordered IDs sort by the timestamp inside them.
+//!
+//! **Within one running process**, every ordered ID sorts after all those created before it, on
+//! any thread. The timestamp is the system clock, or one microsecond after the previous ordered ID
+//! if the clock has not passed that yet. So after a burst of more than one ID per microsecond, or
+//! after the clock was set back, timestamps run ahead of the clock until it catches up.
+//!
+//! **Between processes or machines, and after a restart**, the order follows the clocks, and IDs
+//! from the same microsecond have no defined order.
 //!
 //! Sorting must compare bytes, as Rust strings do. Many databases compare text by language rules
 //! by default, which breaks the order: use `COLLATE "C"` in PostgreSQL or a binary collation in
@@ -69,7 +75,7 @@
 //! - **Session tokens, API keys, password-reset links and other secrets.** Being hard to guess is
 //!   only one part of a safe token. If you do build one with this crate, use at least 16 bytes
 //!   with [`short_id_with_bytes()`] and never an ordered ID.
-//! - **Strictly increasing IDs**, or an order that several machines agree on.
+//! - **An order that several processes or machines agree on.**
 //! - **Primary keys at high volume**, or exchange with systems that expect a known format. Use
 //!   UUIDv7.
 //!
@@ -132,7 +138,10 @@ use alloc::string::String;
 use alloc::vec;
 
 #[cfg(feature = "std")]
-use std::vec;
+use std::{
+    sync::{Mutex, PoisonError},
+    vec,
+};
 
 use thiserror::Error;
 
@@ -360,7 +369,26 @@ fn generate_ordered_id(num_bytes: usize) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system time before Unix epoch")
         .as_micros() as u64;
+    let timestamp_us = {
+        let mut last = LAST_TIMESTAMP_US
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        next_timestamp(&mut last, timestamp_us)
+    };
     encode_ordered(timestamp_us, num_bytes)
+}
+
+/// Timestamp of the newest ordered ID created in this process.
+#[cfg(feature = "std")]
+static LAST_TIMESTAMP_US: Mutex<u64> = Mutex::new(0);
+
+/// Returns `now`, or the microsecond after `last` if `now` is not later than `last`, and stores
+/// the result in `last`. No two IDs of one process therefore share a timestamp, so their random
+/// bytes never decide the order.
+#[cfg(feature = "std")]
+fn next_timestamp(last: &mut u64, now: u64) -> u64 {
+    *last = now.max(*last + 1);
+    *last
 }
 
 /// Builds an ordered ID for an explicit microsecond timestamp: 7 bytes of
@@ -381,11 +409,14 @@ fn encode_ordered(timestamp_us: u64, num_bytes: usize) -> String {
 /// - 7 bytes: Unix timestamp in microseconds, big-endian
 /// - 3 bytes: random bytes supplied by the operating system
 ///
-/// IDs sort by that timestamp, which is the system clock at the moment of creation. IDs created
-/// within the same microsecond have no defined order and differ only in their 24 random bits, so
-/// a duplicate is unlikely but possible. In a single burst the chance reaches about 50% at 4,800
-/// IDs in one microsecond; see the [crate docs](crate#how-many-ids-are-safe) for sustained rates.
-/// Use [`short_id_ordered_with_bytes()`] with more bytes for high rates.
+/// Within one running process, every ordered ID sorts after all those created before it, and no two
+/// are equal. To keep that order, the timestamp can be later than the system clock after a fast
+/// burst or after the clock was set back: see [What "ordered" means](crate#what-ordered-means).
+///
+/// IDs from different processes or machines sort by their clocks. Within the same microsecond they
+/// have no defined order and differ only in their 24 random bits, so a duplicate is unlikely but
+/// possible: see [How many IDs are safe?](crate#how-many-ids-are-safe). Use
+/// [`short_id_ordered_with_bytes()`] with more bytes for high rates.
 ///
 /// Ordered IDs reveal their creation time and are much easier to guess than random ones. Do not
 /// use them where an ID must be hard to guess.
@@ -549,7 +580,8 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// This is an advanced API that allows you to control the ID length by specifying
 /// the number of bytes to use. The first 7 bytes always contain a microsecond-precision
-/// timestamp, and the remaining bytes are random.
+/// timestamp, and the remaining bytes are random. Order within one process works as in
+/// [`short_id_ordered()`], also between IDs of different lengths.
 ///
 /// **For most users, [`short_id_ordered()`] is the recommended API.**
 ///
@@ -571,7 +603,8 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// # Choosing a size
 ///
-/// Fewer random bytes make a duplicate within the same microsecond more likely.
+/// Random bytes protect against duplicates between processes, for IDs from the same microsecond.
+/// Fewer random bytes make those more likely.
 /// - 10 bytes (default): 7 bytes timestamp + 3 bytes random (24 bits randomness per microsecond)
 /// - 8 bytes: 7 bytes timestamp + 1 random byte (only 256 values per microsecond)
 /// - 16 bytes: 7 bytes timestamp + 9 bytes random (72 bits randomness per microsecond)
@@ -607,8 +640,8 @@ pub fn short_id_with_bytes(num_bytes: usize) -> Result<String, ShortIdError> {
 ///
 /// let id = short_id_ordered_with_bytes(8).unwrap();
 /// assert_eq!(id.len(), 11);
-/// // Warning: only 1 random byte (256 values)! Only suitable if you rarely
-/// // generate multiple IDs within the same microsecond.
+/// // Warning: only 1 random byte (256 values)! Only suitable if different processes
+/// // rarely generate IDs within the same microsecond.
 /// ```
 ///
 /// Longer time-ordered IDs with extra randomness:
@@ -843,8 +876,8 @@ mod tests {
 ///
 /// `ShortId` implements [`Ord`] and [`PartialOrd`] via lexicographic string comparison.
 /// This ordering is meaningful only for IDs created with [`ShortId::ordered()`], which sort
-/// by their embedded timestamp. IDs from the same microsecond, and random IDs from
-/// [`ShortId::random()`], sort arbitrarily.
+/// by their embedded timestamp: see [What "ordered" means](crate#what-ordered-means). Random IDs
+/// from [`ShortId::random()`] sort arbitrarily.
 ///
 /// # Examples
 ///
@@ -883,8 +916,8 @@ impl ShortId {
     /// This is equivalent to calling [`short_id_ordered()`] but returns a typed [`ShortId`].
     /// Requires the `std` feature (enabled by default).
     ///
-    /// IDs generated with this method sort by their embedded timestamp when compared with [`Ord`].
-    /// IDs from the same microsecond have no defined order.
+    /// Within one running process, every ID from this method is greater than all those created
+    /// before it when compared with [`Ord`]. Between processes, the order follows the clocks.
     ///
     /// # Examples
     ///
@@ -920,6 +953,9 @@ impl ShortId {
     /// For random IDs the returned value is meaningless (it decodes the
     /// first 7 bytes of random data); there is no marker distinguishing
     /// the two kinds.
+    ///
+    /// The timestamp can be later than the clock was at creation: see
+    /// [What "ordered" means](crate#what-ordered-means).
     ///
     /// # Examples
     ///
@@ -1218,6 +1254,16 @@ mod shortid_tests {
         for w in cases.windows(2) {
             assert!(encode(w[0]) < encode(w[1]));
         }
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_next_timestamp_always_increases() {
+        let mut last = 0;
+        // The clock moves on, stands still, goes back, stays behind, and passes `last` again
+        let clock = [100, 100, 100, 50, 103, 104, 105, 200];
+        let used = clock.map(|now| next_timestamp(&mut last, now));
+        assert_eq!(used, [100, 101, 102, 103, 104, 105, 106, 200]);
     }
 
     #[cfg(feature = "std")]

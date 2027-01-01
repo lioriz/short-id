@@ -1,7 +1,8 @@
 # Sort order of ordered IDs
 
 These scripts measure how ordered IDs created by 0.2 through 0.5 sorted as strings, and check the
-format that replaced them in 0.6.0. They are not part of the published crate.
+format that replaced them in 0.6.0. They are not part of the published crate. The results are
+explained in [The sort order bug](../../docs/SORT-ORDER-BUG.md).
 
 | Script | What it shows | Needs |
 |---|---|---|
