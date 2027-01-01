@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `scripts/sort-order/loop.sh`, which measures the order of IDs created in a fast loop
+
+### Fixed
+- The docs now give the limits of the order that 0.6.3 added: threads that create IDs at the same
+  time, two copies of the crate in one program, and timestamps that run ahead of the clock
+
 ## [0.6.3] - 2027-01-01
 
 The ID format and the API are the same as in 0.6.0.

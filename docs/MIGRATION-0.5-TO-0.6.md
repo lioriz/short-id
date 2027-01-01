@@ -82,12 +82,12 @@ keys, in one step. [How to convert](#converting-old-ids) is below.
 ## Old ordered IDs do not sort reliably
 
 This is the bug that 0.6.0 fixed. It is not limited to IDs created close together. In a simulation
-of IDs created in 2026, with 200 different gaps between 5 microseconds and ten days, 3% to 21% of
-pairs were in the wrong order. [The sort order bug](SORT-ORDER-BUG.md) explains why.
+of IDs created in 2026, with 200 different gaps between 5 microseconds and ten days, about 3% to 21%
+of pairs were in the wrong order. [The sort order bug](SORT-ORDER-BUG.md) explains why.
 
-It gets worse if you stay on 0.5 or earlier. From July 24, 2027, at 01:40 UTC, and for 140 days,
-every ordered ID that those versions create will sort before all the ordered IDs they created until
-then. Upgrade before that date if you rely on the order.
+It gets worse if you stay on 0.5 or earlier. From July 24, 2027, at 01:40 UTC, and for about 140
+days, every ordered ID that those versions create will sort before all the ordered IDs they created
+until then. Upgrade before that date if you rely on the order.
 
 ## New ordered IDs sort before old ones
 
