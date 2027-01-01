@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The docs now give the limits of the order that 0.6.3 added: threads that create IDs at the same
   time, two copies of the crate in one program, and timestamps that run ahead of the clock
+- The migration guide said that the format of 0.5 began with 0.2.3. It began with 0.2.0, and so did
+  the microsecond timestamp that this changelog lists under 0.2.3
+- The PostgreSQL query in the migration guide left old IDs out of order among themselves, and gave
+  wrong results with `DESC`. The new one sorts correctly in both directions
+- The migration guide did not say that converted IDs sort correctly only if the column compares bytes
+- The July 2027 date applies to ordered IDs from 0.2 to 0.5. For 0.1.0 it is January 7, 2027
 
 ## [0.6.3] - 2027-01-01
 
