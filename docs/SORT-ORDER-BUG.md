@@ -12,7 +12,7 @@ went wrong, how often, and what to check in your own code.
 |---|---|---|
 | 0.2 to 0.5 | November 16, 2025 to December 25, 2026 | Often wrong, even for IDs created days apart |
 | 0.6.0 to 0.6.2 | December 25, 2026 to January 1, 2027 | Wrong only for IDs from the same microsecond |
-| 0.6.3 and later | since January 1, 2027 | Right within one running process. Otherwise it follows the clocks |
+| 0.6.3 and later | since January 1, 2027 | Right within one running process. Between processes it depends on their clocks, and IDs from the same microsecond have no defined order |
 
 Random IDs are not affected, because they have no order. Version 0.1.0 had a different format with
 the same alphabet, so it has the same kind of problem, but it was not measured.
@@ -115,11 +115,15 @@ IDs in each microsecond. Of 200,000 IDs created in a loop with 0.6.2, about a th
 previous one.
 
 Since 0.6.3 the crate remembers the last timestamp it used in the process. If the clock has not
-passed it, the new ID takes the next microsecond. IDs from one running process therefore always
-increase, on any thread, and never repeat. The format did not change.
+passed it, the new ID takes the next microsecond. IDs from one running process therefore increase in
+the order in which they are created, on any thread, and never repeat. The format did not change.
 
-This has a cost: after a fast burst, or after the clock was set back, timestamps run ahead of the
-clock until it catches up. In one test, one million IDs in a row ended about 0.7 seconds ahead.
+This is the order of creation, not of storage. If two threads each create an ID and then save it, the
+later ID can still be saved first.
+
+The fix has a cost: after a fast burst, or after the clock was set back, timestamps run ahead of the
+clock until it catches up. Until then, the IDs of this process sort after those that another process
+creates at the same moment. In one test, one million IDs in a row ended about 0.7 seconds ahead.
 
 ## What to check in your own code
 
@@ -137,4 +141,5 @@ and 80, where a default ordered short-id has 24.
 ## Reproduce the numbers
 
 The [scripts](https://github.com/lioriz/short-id/tree/main/scripts/sort-order) reproduce the table,
-the July 2027 date, the failing tests and the PostgreSQL result.
+the July 2027 date, the failing tests, the PostgreSQL result and the two measurements in a fast loop.
+The numbers from the loop depend on the speed of the computer.

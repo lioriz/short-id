@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `scripts/sort-order/loop.sh`, which measures the order of IDs created in a fast loop
+
+### Fixed
+- The page about the sort order bug now says that IDs increase in the order in which they are
+  created, which can differ from the order in which threads store them, and describes the order
+  between processes more precisely
+
 ## [0.6.3] - 2027-01-01
 
 The ID format and the API are the same as in 0.6.0.
