@@ -67,7 +67,7 @@
 //!
 //! **Between processes or machines, and after a restart**, the order follows the clocks, and IDs
 //! from the same microsecond have no defined order. The same is true between two copies of the crate
-//! in one program, for example two versions or a plugin with its own.
+//! in one program, for example a plugin with its own.
 //!
 //! Sorting must compare bytes, as Rust strings do. Many databases compare text by language rules
 //! by default, which breaks the order: use `COLLATE "C"` in PostgreSQL or a binary collation in

@@ -29,8 +29,9 @@ impossible: see [How many IDs are safe?](#how-many-ids-are-safe) and
 short-id = "0.6"
 ```
 
-Upgrading from 0.5 or earlier? The encoding changed in 0.6.0. If you store IDs, read the
-[migration guide](docs/MIGRATION-0.5-TO-0.6.md) first.
+Upgrading from 0.5 or earlier? Ordered IDs from those versions
+[often sort in the wrong order](docs/SORT-ORDER-BUG.md), and the encoding changed in 0.6.0. If you
+store IDs, read the [migration guide](docs/MIGRATION-0.5-TO-0.6.md) first.
 
 ## How many IDs are safe?
 
@@ -69,7 +70,7 @@ Ordered IDs sort by the timestamp inside them.
   0.6.3 or later: before that, IDs from the same microsecond had no defined order.
 - **Between processes or machines, and after a restart**, the order follows the clocks and not the
   real sequence of events. IDs from the same microsecond have no defined order. The same is true
-  between two copies of the crate in one program, for example two versions or a plugin with its own.
+  between two copies of the crate in one program, for example a plugin with its own.
 - The timestamp is the system clock, or one microsecond after the previous ordered ID if the clock
   has not passed that yet. So after a burst of more than one ID per microsecond, or after the clock
   was set back, timestamps run ahead of the clock until it catches up or the process restarts.
